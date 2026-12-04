@@ -1,8 +1,9 @@
 /**
  * ClickNote 95 メイン画面コントローラ
  *
- * メイン画面上のUI要素（BPM直接入力、再生／停止ボタン、クリック音量スライダー、
- * ステータスバー等）のイベントを受け取り、MetronomeEngine の操作と画面表示の更新を仲介する。
+ * メイン画面上のUI要素（BPM直接入力、拍インジケーター、小節カウンター、
+ * 再生／停止ボタン、クリック音量スライダー、ステータスバー等）のイベントを受け取り、
+ * MetronomeEngine の操作と画面表示の更新を仲介する。
  */
 
 import {
@@ -17,6 +18,8 @@ export class MainScreen {
   constructor() {
     // 演奏操作・表示に関わるDOM要素を取得して保持する
     this.bpmInput = document.getElementById('bpm-input');
+    this.beatIndicatorsEl = document.getElementById('beat-indicators');
+    this.barCounterEl = document.getElementById('bar-counter');
     this.playBtn = document.getElementById('btn-play-toggle');
     this.playIconEl = document.getElementById('play-toggle-icon');
     this.playLabelEl = document.getElementById('play-toggle-label');
@@ -26,6 +29,11 @@ export class MainScreen {
     // ウィンドウ最下部ステータスバーのDOM要素を取得して保持する
     this.statusPlaybackEl = document.getElementById('status-playback');
     this.statusBpmEl = document.getElementById('status-bpm');
+
+    // 拍インジケーター内の各拍ボックス要素（1〜4拍）を配列として保持する
+    this.beatBoxEls = this.beatIndicatorsEl
+      ? Array.from(this.beatIndicatorsEl.querySelectorAll('.cn95-beat-box'))
+      : [];
 
     // HTML側の初期BPMと初期音量（%）を読み取り、音声エンジンを初期化する
     const initialBpm = this._readInitialBpm();
@@ -37,6 +45,9 @@ export class MainScreen {
 
     // AudioContext.resume() の非同期処理中にボタン連打で状態が競合するのを防ぐフラグ
     this._isTransitioning = false;
+
+    // 拍インジケーターを音声時刻と同期描画するための requestAnimationFrame ID
+    this._rafId = null;
   }
 
   /**
@@ -55,6 +66,12 @@ export class MainScreen {
     this._renderPlayButton();
     this._renderVolume(Math.round(this.engine.getVolume() * 100));
     this._renderStatusBar();
+
+    // 停止中は拍インジケーターを消灯状態（小節: 1）で表示する
+    this.updateBeatIndicator(
+      this.engine.isPlaying ? this.engine.currentBeat : null,
+      this.engine.currentBar,
+    );
   }
 
   /**
@@ -111,9 +128,11 @@ export class MainScreen {
       return;
     }
 
-    // 再生中の場合は即座に停止してボタンとステータスバーを更新する
+    // 再生中の場合は音声と描画ループを止め、拍インジケーターと小節数を初期状態へ戻す
     if (this.engine.isPlaying) {
       this.engine.stop();
+      this._stopVisualSyncLoop();
+      this.updateBeatIndicator(null, 1);
       this._renderPlayButton();
       this._renderStatusBar();
       return;
@@ -122,7 +141,7 @@ export class MainScreen {
     // 再生開始前に未確定のBPM入力があれば確定させてから開始する
     this._commitBpmInput();
 
-    // 停止中の場合は AudioContext の起動を待ってからボタンとステータスバーを更新する
+    // 停止中の場合は AudioContext の起動を待ってから描画同期ループとUI表示を開始する
     this._isTransitioning = true;
     try {
       await this.engine.start();
@@ -130,7 +149,80 @@ export class MainScreen {
       this._isTransitioning = false;
       this._renderPlayButton();
       this._renderStatusBar();
+
+      if (this.engine.isPlaying) {
+        this._startVisualSyncLoop();
+      } else {
+        this._stopVisualSyncLoop();
+        this.updateBeatIndicator(null, 1);
+      }
     }
+  }
+
+  /**
+   * 拍インジケーターの点灯状態と小節カウンターの表示を更新する。
+   * activeBeat に null を渡すと全拍を消灯状態にする（停止時用）。
+   *
+   * @param {number|null} activeBeat 現在点灯させる拍番号（1始まり）、消灯時は null
+   * @param {number} bar 表示する小節番号（1始まり）
+   */
+  updateBeatIndicator(activeBeat, bar) {
+    for (const box of this.beatBoxEls) {
+      const beatNumber = Number(box.dataset.beat);
+      // アクセント拍には is-accent を付与し、点灯時に赤色（--cn95-accent-beat）で区別する
+      const isAccent = this.engine.isAccentBeat(beatNumber);
+      const isActive = activeBeat !== null && beatNumber === activeBeat;
+
+      box.classList.toggle('is-accent', isAccent);
+      box.classList.toggle('is-active', isActive);
+    }
+
+    if (this.barCounterEl) {
+      this.barCounterEl.textContent = `小節: ${bar}`;
+    }
+  }
+
+  /**
+   * 音声の発音時刻に合わせて拍インジケーターを更新する描画ループを開始する
+   */
+  _startVisualSyncLoop() {
+    this._stopVisualSyncLoop();
+    this._rafId = window.requestAnimationFrame(() => {
+      this._onAnimationFrame();
+    });
+  }
+
+  /**
+   * 拍インジケーター同期用の描画ループを停止する
+   */
+  _stopVisualSyncLoop() {
+    if (this._rafId !== null) {
+      window.cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+  }
+
+  /**
+   * 毎描画フレームで呼ばれ、発音時刻（AudioContext.currentTime）に達した拍があれば
+   * 最新の拍・小節番号を画面のインジケーターへ反映する
+   */
+  _onAnimationFrame() {
+    if (!this.engine.isPlaying) {
+      this._rafId = null;
+      return;
+    }
+
+    // 発音時刻に到達した拍イベントを取り出し、複数溜まっていた場合は最新の拍を表示する
+    const dueBeats = this.engine.consumeDueBeats();
+    if (dueBeats.length > 0) {
+      const latest = dueBeats[dueBeats.length - 1];
+      this.updateBeatIndicator(latest.beat, latest.bar);
+    }
+
+    // 次の描画フレームを予約する
+    this._rafId = window.requestAnimationFrame(() => {
+      this._onAnimationFrame();
+    });
   }
 
   /**
