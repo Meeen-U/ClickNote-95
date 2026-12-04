@@ -42,7 +42,7 @@ ClickNote-95/
 │   │   ├── css/        # スタイルシート（bootstrap.min.css, w95.css, app.css）
 │   │   ├── js/         # フロントエンド JS モジュール
 │   │   ├── img/        # 自作アイコン・バッジ画像（clicknote95-icon-256.png 等）
-│   │   └── index.html  # エントリーポイント（Sprint 0で追加予定）
+│   │   └── index.html  # エントリーポイント（Windows 95風土台画面）
 │   └── backend/        # バックエンドAPI（Python / FastAPI、PostgreSQL接続・認証）
 ├── extension/          # YouTube BPM取得用 Chrome拡張（優先順位3、PC用）
 ├── docs/               # 仕様書・設計図・開発スケジュール・GitHub運用マニュアル

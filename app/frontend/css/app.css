@@ -1,0 +1,688 @@
+/* ClickNote 95 カスタムスタイル（案A: w95.css + Bootstrap 4 の補助・自前部品） */
+
+:root {
+  --cn95-desktop-bg: #008080;
+  --cn95-surface: #c0c0c0;
+  --cn95-border-light: #ffffff;
+  --cn95-border-mid: #dfdfdf;
+  --cn95-border-dark: #808080;
+  --cn95-border-darker: #000000;
+  --cn95-titlebar-bg: #000080;
+  --cn95-titlebar-text: #ffffff;
+  --cn95-accent: #008080;
+  --cn95-accent-beat: #cc3300;
+  --cn95-taskbar-height: 40px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body.cn95-desktop {
+  background-color: var(--cn95-desktop-bg);
+  font-family: Tahoma, "MS UI Gothic", "Meiryo", sans-serif;
+  font-size: 13px;
+  color: #000000;
+  overflow-x: hidden;
+}
+
+/* デスクトップ全体レイアウト */
+.cn95-workspace {
+  min-height: calc(100vh - var(--cn95-taskbar-height));
+  padding: 14px 16px calc(var(--cn95-taskbar-height) + 16px);
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+/* デスクトップ左側: 取得済みバッジ縦グリッド領域 */
+.cn95-desktop-badges {
+  width: 88px;
+  flex: 0 0 88px;
+}
+
+.cn95-badge-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* メインウィンドウ配置 */
+.cn95-window-area {
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.cn95-window {
+  width: 100%;
+  max-width: 960px;
+  background-color: var(--cn95-surface);
+  border-radius: 0;
+  border-top: 2px solid var(--cn95-border-light);
+  border-left: 2px solid var(--cn95-border-light);
+  border-right: 2px solid var(--cn95-border-darker);
+  border-bottom: 2px solid var(--cn95-border-darker);
+  box-shadow: inset -1px -1px 0 var(--cn95-border-dark), inset 1px 1px 0 var(--cn95-border-mid);
+}
+
+/* 凹み枠（共通） */
+.cn95-sunken {
+  background-color: #ffffff;
+  border-top: 2px solid var(--cn95-border-dark);
+  border-left: 2px solid var(--cn95-border-dark);
+  border-right: 2px solid var(--cn95-border-light);
+  border-bottom: 2px solid var(--cn95-border-light);
+}
+
+/* タイトルバー */
+.cn95-titlebar {
+  background: linear-gradient(90deg, #000080 0%, #1084d0 100%);
+  color: var(--cn95-titlebar-text);
+  padding: 4px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 2px solid var(--cn95-surface);
+  border-radius: 0 !important;
+}
+
+.cn95-titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cn95-title-icon,
+.cn95-pixel-icon {
+  image-rendering: pixelated;
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.cn95-icon-inline {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+}
+
+.cn95-title-text {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cn95-titlebar-controls {
+  display: flex;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.cn95-win-btn {
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  line-height: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  background-color: var(--cn95-surface);
+  color: #000000;
+  border-top: 2px solid var(--cn95-border-light);
+  border-left: 2px solid var(--cn95-border-light);
+  border-right: 2px solid var(--cn95-border-darker);
+  border-bottom: 2px solid var(--cn95-border-darker);
+  cursor: default;
+}
+
+/* ウィンドウ内タブ */
+.cn95-tabs-bar {
+  padding: 6px 8px 0;
+  background-color: var(--cn95-surface);
+}
+
+.cn95-nav-tabs {
+  border-bottom: 2px solid var(--cn95-border-light);
+  gap: 2px;
+}
+
+.cn95-nav-tabs .nav-link {
+  padding: 4px 12px;
+  font-size: 13px;
+  color: #000000;
+  background-color: #b4b4b4;
+  border-radius: 0;
+  border-top: 2px solid var(--cn95-border-light);
+  border-left: 2px solid var(--cn95-border-light);
+  border-right: 2px solid var(--cn95-border-darker);
+  border-bottom: none;
+}
+
+.cn95-nav-tabs .nav-link.active {
+  background-color: var(--cn95-surface);
+  font-weight: 700;
+  position: relative;
+  top: 2px;
+  padding-bottom: 6px;
+}
+
+/* 本文 */
+.cn95-window-body {
+  padding: 12px;
+  background-color: var(--cn95-surface);
+}
+
+.cn95-tab-panel[hidden] {
+  display: none !important;
+}
+
+/* メイン画面 2カラム（PC前提） */
+.cn95-main-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.15fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.cn95-col-play,
+.cn95-col-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Windows 95風 グループボックス */
+.cn95-groupbox {
+  margin: 0;
+  padding: 10px 10px 10px;
+  border: 2px groove #ffffff;
+  background-color: var(--cn95-surface);
+}
+
+.cn95-groupbox > legend {
+  width: auto;
+  max-width: none;
+  margin-bottom: 0;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #000000;
+}
+
+/* BPM表示 */
+.cn95-bpm-display {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background-color: #000000;
+  color: #00ff66;
+}
+
+.cn95-bpm-input {
+  width: 120px;
+  background: transparent;
+  border: none;
+  color: #00ff66;
+  font-family: "Courier New", Consolas, monospace;
+  font-size: 44px;
+  font-weight: 700;
+  text-align: right;
+  line-height: 1;
+}
+
+.cn95-bpm-input:focus {
+  outline: 1px dotted #00ff66;
+}
+
+.cn95-bpm-unit {
+  font-family: "Courier New", Consolas, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  color: #00cc55;
+}
+
+/* 拍インジケーター */
+.cn95-beat-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.cn95-beat-indicators {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cn95-beat-box {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  background-color: #e0e0e0;
+  border-top: 2px solid var(--cn95-border-dark);
+  border-left: 2px solid var(--cn95-border-dark);
+  border-right: 2px solid var(--cn95-border-light);
+  border-bottom: 2px solid var(--cn95-border-light);
+}
+
+.cn95-beat-box.is-active {
+  background-color: var(--cn95-accent);
+  color: #ffffff;
+}
+
+.cn95-beat-box.is-accent.is-active {
+  background-color: var(--cn95-accent-beat);
+  color: #ffffff;
+}
+
+.cn95-bar-counter {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  background-color: #efefef;
+}
+
+/* 操作ボタン */
+.cn95-transport-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cn95-play-btn,
+.cn95-tap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.cn95-bpm-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cn95-step-btn {
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  flex: 0 0 34px;
+}
+
+.cn95-slider {
+  flex: 1 1 auto;
+  min-width: 80px;
+  accent-color: #000080;
+}
+
+/* 今日の練習サマリー */
+.cn95-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cn95-summary-item {
+  padding: 6px 8px;
+  background-color: #f4f4f4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cn95-summary-label {
+  font-size: 11px;
+  color: #404040;
+}
+
+.cn95-summary-value {
+  font-size: 16px;
+}
+
+/* 設定グループ内部 */
+.cn95-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.cn95-setting-row:last-child {
+  margin-bottom: 0;
+}
+
+.cn95-space-between {
+  justify-content: space-between;
+}
+
+.cn95-label {
+  min-width: 68px;
+  margin: 0;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.cn95-check-label {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+}
+
+.cn95-inline-checks {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cn95-inline-checks label {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cn95-select {
+  width: auto;
+  min-width: 120px;
+  max-width: 100%;
+  border-radius: 0;
+}
+
+.cn95-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cn95-mini-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cn95-mini-grid label {
+  margin: 0;
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cn95-num-input {
+  border-radius: 0;
+  padding: 2px 6px;
+}
+
+.cn95-value-badge {
+  min-width: 34px;
+  text-align: right;
+  font-size: 12px;
+}
+
+.cn95-mute-state {
+  padding: 2px 8px;
+  font-size: 12px;
+  background-color: #efefef;
+}
+
+/* メイン下段バー */
+.cn95-main-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 2px groove #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cn95-footer-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cn95-click-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 220px;
+}
+
+/* プレースホルダ */
+.cn95-placeholder-box {
+  padding: 18px 14px;
+}
+
+/* ステータスバー */
+.cn95-statusbar {
+  padding: 4px 6px;
+  background-color: var(--cn95-surface);
+  border-top: 1px solid var(--cn95-border-dark);
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cn95-status-cell {
+  padding: 2px 8px;
+  font-size: 12px;
+  background-color: var(--cn95-surface);
+}
+
+/* タスクバー */
+.cn95-taskbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--cn95-taskbar-height);
+  padding: 4px 6px;
+  background-color: var(--cn95-surface);
+  border-top: 2px solid var(--cn95-border-light);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 1000;
+}
+
+.cn95-start-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  font-weight: 700;
+  font-size: 13px;
+  flex: 0 0 auto;
+}
+
+.cn95-taskbar-divider {
+  width: 2px;
+  height: 24px;
+  border-left: 1px solid var(--cn95-border-dark);
+  border-right: 1px solid var(--cn95-border-light);
+  flex: 0 0 auto;
+}
+
+.cn95-taskbar-buttons {
+  display: flex;
+  gap: 4px;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.cn95-task-btn {
+  padding: 3px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.cn95-task-btn.is-active {
+  font-weight: 700;
+  background-color: #dfdfdf !important;
+  border-top: 2px solid var(--cn95-border-darker) !important;
+  border-left: 2px solid var(--cn95-border-darker) !important;
+  border-right: 2px solid var(--cn95-border-light) !important;
+  border-bottom: 2px solid var(--cn95-border-light) !important;
+}
+
+.cn95-taskbar-tray {
+  padding: 2px 8px;
+  background-color: var(--cn95-surface);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.cn95-tray-clock {
+  font-weight: 700;
+}
+
+/* スタートメニュー */
+.cn95-start-menu {
+  position: fixed;
+  left: 4px;
+  bottom: calc(var(--cn95-taskbar-height) + 2px);
+  width: 220px;
+  display: flex;
+  background-color: var(--cn95-surface);
+  border-top: 2px solid var(--cn95-border-light);
+  border-left: 2px solid var(--cn95-border-light);
+  border-right: 2px solid var(--cn95-border-darker);
+  border-bottom: 2px solid var(--cn95-border-darker);
+  z-index: 1010;
+}
+
+.cn95-start-menu[hidden] {
+  display: none !important;
+}
+
+.cn95-start-sidebar {
+  width: 26px;
+  background: linear-gradient(180deg, #000080 0%, #1084d0 100%);
+  color: #ffffff;
+  font-weight: 700;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 8px;
+}
+
+.cn95-start-sidebar span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.cn95-start-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 2px;
+  flex: 1 1 auto;
+}
+
+.cn95-start-item {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  background: transparent;
+  border: none;
+  font-size: 13px;
+  color: #000000;
+  cursor: pointer;
+}
+
+.cn95-start-item:hover:not(:disabled) {
+  background-color: #000080;
+  color: #ffffff;
+}
+
+.cn95-start-item:disabled {
+  color: #707070;
+  cursor: default;
+}
+
+.cn95-start-divider {
+  margin: 4px 6px;
+  border-top: 1px solid var(--cn95-border-dark);
+  border-bottom: 1px solid var(--cn95-border-light);
+}
+
+/* スマートフォン・タブレット等の狭い画面幅向けレスポンシブ調整（確定方針） */
+@media (max-width: 899px) {
+  .cn95-workspace {
+    padding: 0 0 var(--cn95-taskbar-height);
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .cn95-desktop-badges {
+    display: none;
+  }
+
+  .cn95-window-area {
+    width: 100%;
+  }
+
+  .cn95-window {
+    max-width: 100%;
+    border-left-width: 0;
+    border-right-width: 0;
+  }
+
+  /* 2カラムを1カラム縦積み（上に演奏用、下に設定グループ） */
+  .cn95-main-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cn95-mini-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cn95-click-volume {
+    width: 100%;
+  }
+
+  .cn95-tray-stats {
+    display: none;
+  }
+}
