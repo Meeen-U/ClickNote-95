@@ -104,9 +104,9 @@
 
                   <!-- 再生／停止・タップテンポ・BPM調整 -->
                   <div class="cn95-transport-row">
-                    <button type="button" id="btn-play-toggle" class="btn btn-primary cn95-play-btn" disabled title="Sprint 1で実装予定">
-                      <img src="./img/ui-play.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
-                      <span>再生</span>
+                    <button type="button" id="btn-play-toggle" class="btn btn-primary cn95-play-btn" aria-pressed="false">
+                      <img src="./img/ui-play.svg" alt="" class="cn95-pixel-icon" id="play-toggle-icon" width="16" height="16">
+                      <span id="play-toggle-label">再生</span>
                     </button>
                     <button type="button" id="btn-tap-tempo" class="btn btn-primary cn95-tap-btn" disabled title="Sprint 2で実装予定">
                       <img src="./img/ui-tap.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
@@ -276,8 +276,8 @@
                   <img src="./img/ui-volume.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
                   <span>クリック音量</span>
                 </label>
-                <input id="click-volume" type="range" class="cn95-slider" min="0" max="100" value="80" disabled>
-                <span class="cn95-value-badge">80%</span>
+                <input id="click-volume" type="range" class="cn95-slider" min="0" max="100" value="80">
+                <span class="cn95-value-badge" id="click-volume-value">80%</span>
               </div>
             </div>
           </div>
