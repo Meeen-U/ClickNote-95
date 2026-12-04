@@ -1,0 +1,21 @@
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# エディタ
+.vscode/
+.idea/
+
+# 依存関係とビルド成果物
+node_modules/
+dist/
+
+# ローカル設定・秘密情報
+.env
+.env.*
+*.local
+
+# 一時ファイル
+*.log
+*.tmp
