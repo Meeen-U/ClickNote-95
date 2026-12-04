@@ -1,0 +1,43 @@
+stateDiagram-v2
+    [*] --> Idle
+    Idle: 待機
+    StepRunning: ステップ実行中
+    RestRunning: 休憩ステップ実行中
+    RecordDialog: 記録ダイアログ
+    Paused: 一時停止
+    Finished: 終了
+    Result: 結果表示
+
+    Idle --> StepRunning: メニュー実行開始で通常ステップ
+    Idle --> RestRunning: メニュー実行開始で休憩ステップ
+
+    StepRunning --> Paused: 一時停止
+    RestRunning --> Paused: 一時停止
+    Paused --> StepRunning: 再開で通常ステップへ戻る
+    Paused --> RestRunning: 再開で休憩ステップへ戻る
+
+    StepRunning --> RecordDialog: ステップ終了で記録あり
+    StepRunning --> StepRunning: スキップで次ステップへ
+    StepRunning --> StepRunning: 戻るで前ステップへ
+    RestRunning --> StepRunning: 休憩終了で次ステップへ
+    RestRunning --> RestRunning: スキップで次の休憩ステップへ
+    RestRunning --> StepRunning: 戻るで前ステップへ
+
+    RecordDialog --> StepRunning: 記録確定で次ステップへ
+    RecordDialog --> RestRunning: 記録確定で次の休憩ステップへ
+    RecordDialog --> Finished: 記録確定で全ステップ終了
+
+    StepRunning --> Finished: 全ステップ終了で記録なし
+    RestRunning --> Finished: 全ステップ終了
+    Paused --> Finished: 終了ボタン
+    StepRunning --> Finished: 終了ボタン
+    RestRunning --> Finished: 終了ボタン
+
+    Finished --> Result: 結果ウィンドウ表示
+    Result --> Idle: メインか記録へ戻る
+
+    note right of RecordDialog
+        崩れなかったかを確定し
+        最大BPMと成功回数を記録する
+        記録が不要なステップでは表示しない
+    end note

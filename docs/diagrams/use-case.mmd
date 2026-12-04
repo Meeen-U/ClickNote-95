@@ -1,0 +1,65 @@
+%% ユースケース図（Mermaidに専用記法がないため flowchart で近似）
+%% アクター: ベース練習者（主アクター）、Chrome拡張（外部アクター）
+%% 実線 = アクターとユースケースの関連、破線 = include / extend 相当の関係
+flowchart LR
+    actor["アクター<br/>ベース練習者"]
+    ext["外部アクター<br/>Chrome拡張"]
+
+    subgraph system["システム境界：メトロノームアプリ（Webアプリ本体）"]
+        direction TB
+
+        subgraph play["演奏"]
+            uc_play(["メトロノーム再生"])
+            uc_bpm(["BPM設定"])
+            uc_tap(["タップテンポ"])
+            uc_trainer(["テンポトレーナー"])
+            uc_mute(["消音小節"])
+            uc_drum(["ドラム再生"])
+        end
+
+        subgraph menu["練習メニュー"]
+            uc_menu_edit(["練習メニュー作成・編集"])
+            uc_menu_run(["練習実行"])
+        end
+
+        subgraph record["記録・報酬"]
+            uc_record(["記録確認"])
+            uc_badge(["バッジ確認"])
+        end
+
+        subgraph link["連携・設定"]
+            uc_youtube(["YouTube BPM取得"])
+            uc_save_song(["曲のBPM保存"])
+            uc_setting(["設定変更"])
+        end
+    end
+
+    %% アクターとの関連
+    actor --- uc_play
+    actor --- uc_bpm
+    actor --- uc_tap
+    actor --- uc_trainer
+    actor --- uc_mute
+    actor --- uc_drum
+    actor --- uc_menu_edit
+    actor --- uc_menu_run
+    actor --- uc_record
+    actor --- uc_badge
+    actor --- uc_youtube
+    actor --- uc_setting
+
+    %% 外部アクター（Chrome拡張）はYouTube BPM取得に関与する
+    ext --- uc_youtube
+
+    %% include / extend 相当の関係（破線）
+    uc_play -. "include" .-> uc_bpm
+    uc_trainer -. "extend" .-> uc_play
+    uc_mute -. "extend" .-> uc_play
+    uc_drum -. "extend" .-> uc_play
+    uc_tap -. "extend" .-> uc_bpm
+    uc_menu_run -. "include" .-> uc_play
+    uc_menu_run -. "include" .-> uc_menu_edit
+    uc_record -. "include" .-> uc_badge
+    uc_youtube -. "include" .-> uc_save_song
+    uc_youtube -. "extend" .-> uc_bpm
+    uc_menu_run -. "extend" .-> uc_badge

@@ -1,0 +1,43 @@
+sequenceDiagram
+    actor User as 利用者
+    participant Icon as 拡張アイコン
+    participant Capture as tabCapture
+    participant Offscreen as offscreenとAudioWorklet
+    participant Panel as サイドパネル
+    participant App as Webアプリ本体
+    participant Store as 保存先
+
+    User->>Icon: YouTubeタブで拡張アイコンをクリック
+    Icon->>Capture: tabCaptureを開始
+    Capture->>Offscreen: タブ音声のMediaStreamを渡す
+    Offscreen->>User: 取った音をスピーカーへ戻す
+    Note over Offscreen,User: YouTubeはそのまま聞こえる
+
+    loop 12秒窓を1秒ごとに更新
+        Offscreen->>Offscreen: 低域オンセットと自己相関で解析
+        Offscreen->>Panel: 候補上位3つと信頼度と拍時刻を送る
+        Panel-->>User: BPM候補と信頼度を表示
+    end
+
+    Offscreen->>Panel: 同じBPMが3回連続で安定と判定
+    Panel-->>User: 安定表示（自動では固定しない）
+    User->>Panel: 固定ボタンを押す
+    Panel->>App: BPMと信頼度と拍時刻と動画IDとタイトルを送る
+    Note over Panel,App: 音声自体は本体へ送らないし保存しない
+
+    User->>App: 倍と半分をワンタップで切り替える
+    User->>App: 頭拍オフセットを調整する
+    App->>Store: 動画IDごとに確定BPMとオフセットを保存
+
+    alt 動画IDが変わった場合
+        App->>Panel: 解析リセットを通知
+        Panel->>Offscreen: 解析をやり直す
+    else 固定済みの曲で広告や無音の場合
+        App->>App: 再判定せず固定BPMを維持
+    end
+
+    alt 判定に失敗した場合
+        Panel-->>User: 判定失敗を表示
+        User->>App: タップテンポで手入力
+        App->>Store: 手入力したBPMを動画IDごとに保存
+    end

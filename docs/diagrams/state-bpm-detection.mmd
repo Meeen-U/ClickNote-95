@@ -1,0 +1,39 @@
+stateDiagram-v2
+    [*] --> Idle
+    Idle: 待機
+    Capturing: キャプチャ中
+    Analyzing: 解析中
+    Stable: 安定
+    Fixed: 固定済み
+    Failed: 判定失敗
+    TapTempo: タップテンポ手入力
+
+    Idle --> Capturing: 拡張アイコンをクリック
+    Capturing --> Analyzing: tabCaptureで音声取得開始
+    Analyzing --> Analyzing: 12秒窓を1秒ごとに更新
+    Analyzing --> Stable: 同じBPMが3回連続で安定表示
+    Analyzing --> Failed: 候補が安定しないか取得できない
+    Stable --> Fixed: 利用者が固定ボタンを押す
+    Stable --> Analyzing: 候補が変わる
+    Failed --> TapTempo: タップテンポで手入力
+    TapTempo --> Fixed: 手入力したBPMを確定
+    Failed --> Capturing: 再試行
+    Fixed --> Fixed: 広告や無音では再判定せず固定BPMを維持
+    Fixed --> Idle: 停止
+    TapTempo --> Idle: 停止
+    Capturing --> Idle: 停止
+    Analyzing --> Idle: 停止
+
+    Analyzing --> Analyzing: 動画ID変更で解析リセット
+    Stable --> Analyzing: 動画ID変更で解析リセット
+    Fixed --> Capturing: 動画ID変更で再解析を開始
+
+    note right of Analyzing
+        AudioWorkletで低域オンセットと自己相関を使い
+        候補上位3つと信頼度を出す
+    end note
+
+    note right of Fixed
+        動画IDごとに確定BPMと頭拍オフセットを保存する
+        次回は保存値を優先表示する
+    end note

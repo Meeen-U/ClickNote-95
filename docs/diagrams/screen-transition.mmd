@@ -1,0 +1,53 @@
+%% 画面遷移図
+%% 7画面（メイン、練習メニュー一覧、ステップ編集、練習実行、記録、YouTube連携ウィンドウ、設定ダイアログ）
+%% ＋ 結果ウィンドウ、記録ダイアログ。矢印のラベルは遷移条件。
+flowchart TD
+    start(["起動"])
+    main["メイン画面<br/>BPM表示・拍インジケーター・再生／停止"]
+    menu_list["練習メニュー一覧<br/>新規／コピー／編集／実行／削除"]
+    step_edit["ステップ編集画面<br/>ステップ一覧と M1〜M10 フォーム"]
+    run["練習実行画面<br/>現在のステップ・残り時間・次のステップ予告"]
+    rec_dialog["記録ダイアログ<br/>崩れなかったか・最大BPM・成功回数"]
+    result["結果ウィンドウ<br/>合計時間・最大BPM更新・新しいバッジ"]
+    records["記録画面<br/>連続日数・ヒートマップ・累計時間・バッジ一覧"]
+    yt_win["YouTube連携ウィンドウ<br/>BPM候補・信頼度・固定・頭拍オフセット"]
+    settings["設定ダイアログ<br/>クリック音・音量・カウントイン"]
+
+    subgraph always["常時表示（デスクトップ背景とタスクバー）"]
+        desktop["デスクトップ背景<br/>取得済みバッジを左側に縦並びで表示"]
+        taskbar["タスクバー<br/>画面切り替え・今日の練習時間・連続日数・時計"]
+    end
+
+    start -->|"起動直後"| main
+
+    main -->|"タブ切り替え／「練習メニューを始める」ボタン"| menu_list
+    menu_list -->|"タブ切り替え"| main
+    main -->|"タブ切り替え"| records
+    records -->|"タブ切り替え"| main
+
+    menu_list -->|"新規作成／編集ボタン"| step_edit
+    step_edit -->|"保存／キャンセル"| menu_list
+
+    menu_list -->|"実行ボタン"| run
+    run -->|"ステップ終了ごと"| rec_dialog
+    rec_dialog -->|"記録を確定して次のステップへ"| run
+    run -->|"全ステップ完了"| result
+    run -->|"終了ボタン（途中終了）"| main
+    result -->|"メインへ戻るボタン"| main
+    result -->|"記録を見るボタン"| records
+
+    main -->|"「YouTube連携」ボタン（別ウィンドウ）"| yt_win
+    yt_win -->|"固定ボタン（BPMをメインへ反映して閉じる）"| main
+    yt_win -->|"閉じるボタン"| main
+
+    main -->|"設定ボタン"| settings
+    menu_list -->|"設定ボタン"| settings
+    records -->|"設定ボタン"| settings
+    settings -->|"OK／キャンセル（元の画面へ戻る）"| main
+
+    %% 常時表示との関係
+    taskbar -. "画面切り替え" .-> main
+    taskbar -. "画面切り替え" .-> menu_list
+    taskbar -. "画面切り替え" .-> records
+    records -. "バッジ取得時にアイコンを追加" .-> desktop
+    result -. "新しいバッジ取得時" .-> desktop

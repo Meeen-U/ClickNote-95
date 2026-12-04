@@ -1,0 +1,30 @@
+stateDiagram-v2
+    [*] --> Stopped
+    Stopped: 停止
+    Paused: 一時停止
+
+    state Playing {
+        [*] --> CountIn
+        CountIn: カウントイン
+        SoundBars: 鳴らす小節
+        SilentBars: 無音小節
+        CountIn --> SoundBars: カウントイン終了
+        SoundBars --> SilentBars: 消音小節ONで鳴らす小節数を終えた
+        SilentBars --> SoundBars: 無音小節数を終えた
+        SoundBars --> SoundBars: テンポトレーナーでBPM上昇
+        SilentBars --> SilentBars: テンポトレーナーでBPM上昇
+    }
+    Playing: 再生中
+
+    Stopped --> Playing: 再生ボタン
+    Playing --> Paused: 一時停止
+    Paused --> Playing: 再開
+    Playing --> Stopped: 停止ボタン
+    Paused --> Stopped: 停止ボタン
+
+    note right of Playing
+        拍子と細分とアクセントとスウィングに従い
+        クリックとドラムを鳴らす
+        消音小節ONのときは鳴らす小節と無音小節を切り替える
+        テンポトレーナーONのときは間隔ごとに上げ幅だけBPMを上げる
+    end note

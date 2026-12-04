@@ -1,0 +1,216 @@
+%% Class diagram: Vanilla JS modules for the bass metronome app
+%% 音声エンジン, 練習メニュー, 記録とバッジ, 保存, YouTube連携, 画面コントローラ
+classDiagram
+    class MetronomeEngine {
+        -AudioContext audioContext
+        -int currentBpm
+        -boolean isPlaying
+        -float lookaheadSec
+        -int scheduleIntervalMs
+        -int currentBar
+        -int currentBeat
+        +start() void
+        +stop() void
+        +setBpm(bpm) void
+        +scheduleClick(time, accent) void
+        -schedulerTick() void
+    }
+
+    class TempoTrainer {
+        -int startBpm
+        -int endBpm
+        -int stepBpm
+        -int intervalBars
+        +currentBpm(barIndex) int
+        +isFinished(barIndex) boolean
+        +reset() void
+    }
+
+    class MuteBarsController {
+        -int soundBars
+        -int silentBars
+        +isAudible(barIndex) boolean
+        +stateLabel(barIndex) string
+    }
+
+    class DrumEngine {
+        -string patternId
+        -float volume
+        +scheduleDrum(time, stepIndex) void
+        +setPattern(patternId) void
+        +setVolume(volume) void
+    }
+
+    class TapTempo {
+        -float[] tapTimes
+        +tap() void
+        +estimatedBpm() int
+        +reset() void
+    }
+
+    class PracticeMenu {
+        -string menuId
+        -string name
+        -Step[] steps
+        +totalDurationSec() int
+        +addStep(step) void
+        +duplicateStep(stepId) void
+        +removeStep(stepId) void
+        +moveStep(stepId, direction) void
+    }
+
+    class Step {
+        -string stepId
+        -string name
+        -string memo
+        -string durationType
+        -int durationValue
+        -string bpmMode
+        -int bpmFixed
+        -int bpmStart
+        -int bpmEnd
+        -int bpmStep
+        -int bpmIntervalBars
+        -string timeSignature
+        -string accentPattern
+        -string subdivision
+        -int swingPercent
+        -boolean muteEnabled
+        -int muteSoundBars
+        -int muteSilentBars
+        -boolean drumEnabled
+        -string drumPattern
+        -float drumVolume
+        -int repeatCount
+        -boolean recordMaxBpm
+        -boolean recordSuccessCount
+        -boolean isRest
+        +durationSec() int
+        +validate() boolean
+    }
+
+    class MenuRunner {
+        -PracticeMenu menu
+        -int currentStepIndex
+        -string state
+        -boolean hasSkip
+        +start() void
+        +pause() void
+        +resume() void
+        +skip() void
+        +back() void
+        +finish() void
+        -onStepEnd() void
+        -showRecordDialog() void
+    }
+
+    class RecordsManager {
+        -PracticeRecord[] records
+        +addPracticeRecord(record) void
+        +currentStreak() int
+        +maxStreak() int
+        +heatmapData() object
+        +totalDurationSec() int
+        +todayDurationSec() int
+        +updateMaxBpm(itemName, subdivision, bpm) boolean
+    }
+
+    class BadgeManager {
+        -Badge[] badgeDefs
+        +evaluate(records) EarnedBadge[]
+        +earnedBadges() EarnedBadge[]
+        -checkStreak(records) EarnedBadge[]
+        -checkMaxBpm(records) EarnedBadge[]
+        -checkTotalTime(records) EarnedBadge[]
+        -checkCompletion(records) EarnedBadge[]
+    }
+
+    class StorageManager {
+        +saveMenus(menus) void
+        +loadMenus() PracticeMenu[]
+        +saveRecords(records) void
+        +loadRecords() object
+        +saveSong(song) void
+        +loadSongs() object[]
+        +saveSettings(settings) void
+        +loadSettings() object
+        -read(key) string
+        -write(key, value) void
+    }
+
+    class YouTubeBPMClient {
+        -object[] candidates
+        -float confidence
+        -int fixedBpm
+        -int beatOffsetMs
+        -string videoId
+        +onExtensionMessage(message) void
+        +fixBpm() void
+        +doubleBpm() void
+        +halfBpm() void
+        +adjustOffset(deltaMs) void
+        +resyncByTap() void
+    }
+
+    class MainScreen {
+        +render() void
+        +bindEvents() void
+        +onPlayToggle() void
+        +onTapTempo() void
+        +updateBeatIndicator(beat, bar) void
+    }
+
+    class MenuEditor {
+        +render() void
+        +bindEvents() void
+        +editStep(stepId) void
+        +saveMenu() void
+    }
+
+    class RecordsScreen {
+        +render() void
+        +renderHeatmap() void
+        +renderBadges() void
+        +renderMaxBpmHistory() void
+    }
+
+    class YouTubePanel {
+        +render() void
+        +bindEvents() void
+        +showCandidates() void
+        +onFixBpm() void
+    }
+
+    class SettingsDialog {
+        +open() void
+        +close() void
+        +applySettings() void
+    }
+
+    PracticeMenu "1" *-- "1..*" Step : contains
+    MenuRunner --> PracticeMenu : runs
+    MenuRunner --> MetronomeEngine : controls
+    MenuRunner --> RecordsManager : writes records
+    MenuRunner --> BadgeManager : triggers evaluation
+    MetronomeEngine --> TempoTrainer : uses
+    MetronomeEngine --> MuteBarsController : uses
+    MetronomeEngine --> DrumEngine : uses
+    RecordsManager --> StorageManager : persists
+    BadgeManager --> RecordsManager : reads records
+    BadgeManager --> StorageManager : persists earned badges
+    MainScreen --> MetronomeEngine : controls
+    MainScreen --> TapTempo : uses
+    MainScreen --> YouTubeBPMClient : opens panel
+    MenuEditor --> PracticeMenu : edits
+    MenuEditor --> StorageManager : saves
+    RecordsScreen --> RecordsManager : displays
+    RecordsScreen --> BadgeManager : displays
+    YouTubePanel --> YouTubeBPMClient : displays
+    YouTubeBPMClient --> StorageManager : saves songs
+    SettingsDialog --> StorageManager : saves settings
+
+    note for MetronomeEngine "Web Audio lookahead scheduling keeps click timing accurate"
+    note for MenuRunner "Step end shows a record dialog, then advances automatically"
+    note for BadgeManager "Streak needs 5+ minutes per day, completion needs no skip"
+    note for YouTubeBPMClient "Receives BPM, confidence, beat times and video ID only. Audio is never sent or stored"
+    note for StorageManager "All data is stored in localStorage, no server"

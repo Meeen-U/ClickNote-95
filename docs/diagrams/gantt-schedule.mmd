@@ -1,0 +1,29 @@
+%% ClickNote 95 開発スケジュール（案）
+%% 開始日は仮置き。スプリントの長さは1週間の想定で描く
+gantt
+    title ClickNote 95 開発スケジュール（案、1スプリント＝1週間）
+    dateFormat YYYY-MM-DD
+    axisFormat %m/%d
+    section 準備
+    Sprint 0 土台作りと実現性確認 :s0, 2026-12-07, 7d
+    section 優先順位1
+    Sprint 1 クリックが正確に鳴る :s1, after s0, 7d
+    Sprint 2 拍子の設定が効く :s2, after s1, 7d
+    Sprint 3 テンポトレーナーと消音小節 :s3, after s2, 7d
+    Sprint 4 練習記録が残る :s4, after s3, 7d
+    Sprint 5 ストリークとヒートマップ :s5, after s4, 7d
+    v0.1 自分の練習で毎日使える :milestone, m1, after s5, 0d
+    section 優先順位2
+    Sprint 6 ドラムが鳴る :s6, after s5, 7d
+    Sprint 7 練習メニューを作れる :s7, after s6, 7d
+    Sprint 8 練習メニューを実行できる :s8, after s7, 7d
+    Sprint 9 バッジが増える :s9, after s8, 7d
+    v0.2 メニューとバッジまで :milestone, m2, after s9, 0d
+    section 優先順位3
+    Sprint 10 拡張がBPMを出す :s10, after s9, 7d
+    Sprint 11 本体とつながる :s11, after s10, 7d
+    Sprint 12 失敗しても使える :s12, after s11, 7d
+    v0.3 YouTube連携まで :milestone, m3, after s12, 0d
+    section 仕上げ
+    Sprint 13 仕上げ :s13, after s12, 7d
+    v1.0 個人利用の完成形 :milestone, m4, after s13, 0d

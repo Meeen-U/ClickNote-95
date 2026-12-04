@@ -1,0 +1,100 @@
+%% E-R diagram: localStorage data model for the bass metronome app
+%% 練習メニュー (M1-M10), バッジ (1-12), 曲保存 (D8), 設定を表す
+erDiagram
+    PRACTICE_MENU ||--o{ STEP : "has steps"
+    PRACTICE_MENU ||--o{ PRACTICE_RECORD : "is practiced in"
+    STEP ||--o{ PRACTICE_RECORD : "is practiced in"
+    BADGE ||--o{ EARNED_BADGE : "is earned as"
+    SONG ||--o{ MAX_BPM_RECORD : "is target of"
+
+    PRACTICE_MENU {
+        string menu_id PK "メニューID"
+        string name "メニュー名"
+        int total_duration_sec "合計時間 秒 自動計算"
+        boolean is_sample_preset "サンプルプリセットかどうか"
+        datetime created_at "作成日時"
+        datetime updated_at "更新日時"
+    }
+
+    STEP {
+        string step_id PK "ステップID"
+        string menu_id FK "所属メニューID"
+        int sort_order "並び順"
+        string name "M1 ステップ名"
+        string memo "M1 メモ"
+        string duration_type "M2 長さ種別 TIME or BARS"
+        int duration_value "M2 長さの値 秒または小節数"
+        string bpm_mode "M3 BPM種別 FIXED or TRAINER"
+        int bpm_fixed "M3 固定BPM"
+        int bpm_start "M3 テンポトレーナー開始BPM"
+        int bpm_end "M3 テンポトレーナー終了BPM"
+        int bpm_step "M3 上げ幅"
+        int bpm_interval_bars "M3 上げる間隔 小節数"
+        string time_signature "M4 拍子 例 4/4 3/4 6/8"
+        string accent_pattern "M4 アクセント位置"
+        string subdivision "M5 細分 QUARTER EIGHTH SIXTEENTH TRIPLET"
+        int swing_percent "M5 スウィング量 パーセント"
+        boolean mute_enabled "M6 消音小節 ON/OFF"
+        int mute_sound_bars "M6 鳴らす小節数"
+        int mute_silent_bars "M6 無音の小節数"
+        boolean drum_enabled "M7 ドラム ON/OFF"
+        string drum_pattern "M7 ドラムパターン ジャンルは後で決定"
+        float drum_volume "M7 ドラム音量"
+        int repeat_count "M8 繰り返し回数"
+        boolean record_max_bpm "M9 最大BPMを記録するか"
+        boolean record_success_count "M9 成功回数を記録するか"
+        boolean is_rest "M10 休憩ステップかどうか"
+    }
+
+    PRACTICE_RECORD {
+        string record_id PK "記録ID"
+        string menu_id FK "メニューID 自由練習では空"
+        string step_id FK "ステップID 自由練習では空"
+        date practiced_date "練習日 端末タイムゾーンで判定"
+        int duration_sec "練習時間 秒 連続記録は1日5分以上で1日"
+        string source_type "記録種別 MENU_RUN or FREE"
+        boolean completed "最後まで実行したか"
+        boolean has_skip "スキップしたか 完走系バッジ判定用"
+    }
+
+    MAX_BPM_RECORD {
+        string max_bpm_id PK "最大BPM記録ID"
+        string item_name "練習項目名"
+        string subdivision "細分 EIGHTH SIXTEENTH TRIPLET"
+        int max_bpm "最大BPM 本人が崩れなかったと確定した値のみ"
+        string song_id FK "曲の動画ID 原曲BPM到達判定用 空可"
+        date updated_date "更新日"
+    }
+
+    BADGE {
+        string badge_id PK "バッジID"
+        string badge_key UK "バッジ識別子 候補1から12に対応"
+        string name "バッジ名"
+        string condition_type "条件種別 STREAK MAX_BPM TOTAL_TIME COMPLETION"
+        int threshold_value "しきい値 日数 時間など"
+        string description "条件の説明"
+    }
+
+    EARNED_BADGE {
+        string earned_badge_id PK "取得バッジID"
+        string badge_id FK "バッジID"
+        date earned_date "取得日"
+        string context_item_name "対象の練習項目名 バッジ7用 空可"
+        string context_subdivision "対象の細分 バッジ7用 空可"
+    }
+
+    SONG {
+        string video_id PK "YouTube動画ID D8"
+        string title "曲タイトル"
+        int confirmed_bpm "確定BPM"
+        int beat_offset_ms "頭拍オフセット ミリ秒"
+        datetime updated_at "更新日時"
+    }
+
+    SETTINGS {
+        string settings_id PK "設定ID 単一レコード"
+        string click_sound "クリック音の種類"
+        float click_volume "クリック音量"
+        float drum_volume "ドラム音量"
+        int count_in_bars "カウントインの小節数"
+    }

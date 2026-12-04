@@ -1,0 +1,47 @@
+%% アーキテクチャ図
+%% Webアプリ本体（UI、Web Audioのメトロノーム／ドラム、localStorage）と
+%% Chrome拡張（サイドパネル、offscreen document、tabCapture、AudioWorklet解析）、
+%% YouTubeタブ、スピーカーへの音声戻しの関係を示す。
+flowchart LR
+    yt_tab["YouTubeタブ<br/>動画を再生中"]
+    speaker["スピーカー"]
+
+    subgraph extension["Chrome拡張（BPMセンサー専用）"]
+        direction TB
+        sidepanel["サイドパネル（最小UI）<br/>開始／停止・BPM候補・信頼度・固定ボタン"]
+        tabcapture["tabCapture<br/>起動したタブの音声を取得"]
+        offscreen["offscreen document<br/>音声の受け取りとスピーカーへの戻し"]
+        worklet["AudioWorklet解析<br/>低域オンセット＋自己相関<br/>12秒窓を1秒ごとに更新、候補上位3つと信頼度"]
+        sidepanel -->|"拡張アイコンで開始"| tabcapture
+        tabcapture --> offscreen
+        offscreen --> worklet
+        worklet -->|"候補と信頼度を表示"| sidepanel
+    end
+
+    subgraph webapp["Webアプリ本体（Windows 95風UI）"]
+        direction TB
+        ui["UI<br/>w95.css＋Bootstrap 4のCSS、JSは自前のVanilla JS"]
+        metro["メトロノームエンジン<br/>Web Audio API（クリック音・拍スケジューリング）"]
+        drum["ドラム再生<br/>Web Audio API（パターン・フィルイン・揺らぎ）"]
+        logic["練習メニュー／記録ロジック<br/>ステップ実行・練習時間・バッジ判定"]
+        storage[("localStorage<br/>練習記録・練習メニュー・曲のBPMとオフセット・バッジ")]
+        ui --> metro
+        ui --> drum
+        ui --> logic
+        logic <--> storage
+        ui <--> storage
+    end
+
+    %% 音声の流れ
+    yt_tab -->|"タブ音声"| tabcapture
+    offscreen -->|"取った音をスピーカーへ戻す（YouTubeはそのまま聞こえる）"| speaker
+    metro -->|"クリック音"| speaker
+    drum -->|"ドラム音"| speaker
+
+    %% 拡張から本体へのデータ送信（音声は送らない）
+    sidepanel ==>|"BPM・信頼度・拍時刻・動画ID／タイトルのみ送信<br/>音声は送らない・保存しない"| ui
+    ui -->|"確定BPMと頭拍オフセット"| metro
+
+    note["接続の具体方式（externally_connectable等）は開発時に確定<br/>権限（想定）: tabCapture、activeTab、offscreen、sidePanel、storage"]
+    note -.-> sidepanel
+    note -.-> ui
