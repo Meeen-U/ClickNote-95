@@ -1,12 +1,12 @@
 %% アーキテクチャ図
-%% Webアプリ本体（UI、Web Audioのメトロノーム／ドラム、localStorage）と
-%% Chrome拡張（サイドパネル、offscreen document、tabCapture、AudioWorklet解析）、
+%% フロントエンド（app/frontend）、バックエンドAPI（app/backend: Python/FastAPI）＋PostgreSQL（クラウド無料枠）、
+%% Chrome拡張（extension: サイドパネル、offscreen document、tabCapture、AudioWorklet解析）、
 %% YouTubeタブ、スピーカーへの音声戻しの関係を示す。
 flowchart LR
-    yt_tab["YouTubeタブ<br/>動画を再生中"]
+    yt_tab["YouTubeタブ（PC）<br/>動画を再生中"]
     speaker["スピーカー"]
 
-    subgraph extension["Chrome拡張（BPMセンサー専用）"]
+    subgraph extension["Chrome拡張（extension/：BPMセンサー専用・PC用）"]
         direction TB
         sidepanel["サイドパネル（最小UI）<br/>開始／停止・BPM候補・信頼度・固定ボタン"]
         tabcapture["tabCapture<br/>起動したタブの音声を取得"]
@@ -18,18 +18,22 @@ flowchart LR
         worklet -->|"候補と信頼度を表示"| sidepanel
     end
 
-    subgraph webapp["Webアプリ本体（Windows 95風UI）"]
+    subgraph frontend["フロントエンド（app/frontend/：PC・スマホ・タブレット対応）"]
         direction TB
-        ui["UI<br/>w95.css＋Bootstrap 4のCSS、JSは自前のVanilla JS"]
+        ui["Windows 95風UI<br/>w95.css＋Bootstrap 4 CSS、自前Vanilla JS（ES Modules）"]
         metro["メトロノームエンジン<br/>Web Audio API（クリック音・拍スケジューリング）"]
         drum["ドラム再生<br/>Web Audio API（パターン・フィルイン・揺らぎ）"]
-        logic["練習メニュー／記録ロジック<br/>ステップ実行・練習時間・バッジ判定"]
-        storage[("localStorage<br/>練習記録・練習メニュー・曲のBPMとオフセット・バッジ")]
+        logic["練習メニュー／記録クライアント<br/>ステップ実行・練習時間計測・バッジ表示"]
         ui --> metro
         ui --> drum
         ui --> logic
-        logic <--> storage
-        ui <--> storage
+    end
+
+    subgraph backend["バックエンド＆DB（app/backend/：クラウド無料枠）"]
+        direction TB
+        api["REST API＋個人用ログイン保護<br/>Python（FastAPI 等）"]
+        db[("PostgreSQL（Supabase / Neon 等の無料枠）<br/>練習記録・練習メニュー・曲のBPMとオフセット・バッジ・設定")]
+        api <--> db
     end
 
     %% 音声の流れ
@@ -38,10 +42,14 @@ flowchart LR
     metro -->|"クリック音"| speaker
     drum -->|"ドラム音"| speaker
 
-    %% 拡張から本体へのデータ送信（音声は送らない）
+    %% 拡張からフロントエンドへのデータ送信（音声は送らない）
     sidepanel ==>|"BPM・信頼度・拍時刻・動画ID／タイトルのみ送信<br/>音声は送らない・保存しない"| ui
     ui -->|"確定BPMと頭拍オフセット"| metro
 
-    note["接続の具体方式（externally_connectable等）は開発時に確定<br/>権限（想定）: tabCapture、activeTab、offscreen、sidePanel、storage"]
+    %% フロントエンドとバックエンドAPIの通信
+    logic <==>|"HTTPS / JSON（個人用ログイン保護）"| api
+    ui <==>|"HTTPS / JSON"| api
+
+    note["拡張接続方式・無料ホスティング先・認証の具体方式は開発時に確定"]
     note -.-> sidepanel
-    note -.-> ui
+    note -.-> api
