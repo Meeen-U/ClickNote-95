@@ -1,0 +1,35 @@
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# エディタ
+.vscode/
+.idea/
+
+# Python（app/backend）
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 依存関係とビルド成果物
+node_modules/
+dist/
+
+# ローカルDB・設定・秘密情報（絶対にコミットしない）
+*.db
+*.sqlite3
+.env
+.env.*
+!.env.example
+*.local
+
+# 一時ファイル
+*.log
+*.tmp

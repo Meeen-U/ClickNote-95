@@ -125,17 +125,16 @@ classDiagram
         -checkCompletion(records) EarnedBadge[]
     }
 
-    class StorageManager {
-        +saveMenus(menus) void
-        +loadMenus() PracticeMenu[]
-        +saveRecords(records) void
-        +loadRecords() object
-        +saveSong(song) void
-        +loadSongs() object[]
-        +saveSettings(settings) void
-        +loadSettings() object
-        -read(key) string
-        -write(key, value) void
+    class ApiStorageClient {
+        +saveMenus(menus) Promise
+        +loadMenus() Promise~PracticeMenu[]~
+        +saveRecords(records) Promise
+        +loadRecords() Promise~object~
+        +saveSong(song) Promise
+        +loadSongs() Promise~object[]~
+        +saveSettings(settings) Promise
+        +loadSettings() Promise~object~
+        -request(method, path, body) Promise
     }
 
     class YouTubeBPMClient {
@@ -195,22 +194,22 @@ classDiagram
     MetronomeEngine --> TempoTrainer : uses
     MetronomeEngine --> MuteBarsController : uses
     MetronomeEngine --> DrumEngine : uses
-    RecordsManager --> StorageManager : persists
+    RecordsManager --> ApiStorageClient : persists via FastAPI
     BadgeManager --> RecordsManager : reads records
-    BadgeManager --> StorageManager : persists earned badges
+    BadgeManager --> ApiStorageClient : persists earned badges
     MainScreen --> MetronomeEngine : controls
     MainScreen --> TapTempo : uses
     MainScreen --> YouTubeBPMClient : opens panel
     MenuEditor --> PracticeMenu : edits
-    MenuEditor --> StorageManager : saves
+    MenuEditor --> ApiStorageClient : saves
     RecordsScreen --> RecordsManager : displays
     RecordsScreen --> BadgeManager : displays
     YouTubePanel --> YouTubeBPMClient : displays
-    YouTubeBPMClient --> StorageManager : saves songs
-    SettingsDialog --> StorageManager : saves settings
+    YouTubeBPMClient --> ApiStorageClient : saves songs
+    SettingsDialog --> ApiStorageClient : saves settings
 
     note for MetronomeEngine "Web Audio lookahead scheduling keeps click timing accurate"
     note for MenuRunner "Step end shows a record dialog, then advances automatically"
     note for BadgeManager "Streak needs 5+ minutes per day, completion needs no skip"
     note for YouTubeBPMClient "Receives BPM, confidence, beat times and video ID only. Audio is never sent or stored"
-    note for StorageManager "All data is stored in localStorage, no server"
+    note for ApiStorageClient "Communicates with Python (FastAPI) backend + PostgreSQL (free tier) with personal auth"
