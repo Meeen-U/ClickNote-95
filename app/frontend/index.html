@@ -26,13 +26,15 @@
         <!-- タイトルバー -->
         <header class="card-header cn95-titlebar">
           <div class="cn95-titlebar-left">
-            <img src="./img/clicknote95-icon-256.png" alt="ClickNote 95" class="cn95-title-icon" width="18" height="18">
+            <img src="./img/clicknote95-icon.svg" alt="ClickNote 95" class="cn95-pixel-icon" width="18" height="18">
             <h1 id="window-title" class="cn95-title-text">ClickNote 95 - <span id="window-title-screen">メイン</span></h1>
           </div>
           <div class="cn95-titlebar-controls" aria-hidden="true">
             <button type="button" class="cn95-win-btn" tabindex="-1" title="最小化">_</button>
             <button type="button" class="cn95-win-btn" tabindex="-1" title="最大化">□</button>
-            <button type="button" class="cn95-win-btn" tabindex="-1" title="閉じる">×</button>
+            <button type="button" class="cn95-win-btn" tabindex="-1" title="閉じる">
+              <img src="./img/ui-close.svg" alt="" class="cn95-pixel-icon" width="10" height="10">
+            </button>
           </div>
         </header>
 
@@ -40,13 +42,22 @@
         <nav class="cn95-tabs-bar" aria-label="画面切り替えタブ">
           <ul class="nav nav-tabs cn95-nav-tabs" role="tablist">
             <li class="nav-item" role="presentation">
-              <button type="button" class="nav-link active" id="tab-main" role="tab" aria-selected="true" aria-controls="panel-main" data-screen-target="main">メイン</button>
+              <button type="button" class="nav-link active cn95-icon-inline" id="tab-main" role="tab" aria-selected="true" aria-controls="panel-main" data-screen-target="main">
+                <img src="./img/ui-metronome.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                <span>メイン</span>
+              </button>
             </li>
             <li class="nav-item" role="presentation">
-              <button type="button" class="nav-link" id="tab-menu" role="tab" aria-selected="false" aria-controls="panel-menu" data-screen-target="menu">練習メニュー</button>
+              <button type="button" class="nav-link cn95-icon-inline" id="tab-menu" role="tab" aria-selected="false" aria-controls="panel-menu" data-screen-target="menu">
+                <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                <span>練習メニュー</span>
+              </button>
             </li>
             <li class="nav-item" role="presentation">
-              <button type="button" class="nav-link" id="tab-records" role="tab" aria-selected="false" aria-controls="panel-records" data-screen-target="records">記録</button>
+              <button type="button" class="nav-link cn95-icon-inline" id="tab-records" role="tab" aria-selected="false" aria-controls="panel-records" data-screen-target="records">
+                <img src="./img/ui-records.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                <span>記録</span>
+              </button>
             </li>
           </ul>
         </nav>
@@ -59,7 +70,10 @@
               <!-- 左カラム（演奏用） -->
               <div class="cn95-col-play">
                 <fieldset class="cn95-groupbox">
-                  <legend>テンポ・演奏</legend>
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-metronome.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>テンポ・演奏</span>
+                  </legend>
 
                   <!-- BPM表示（凹んだ表示欄・直接入力対応） -->
                   <div class="cn95-bpm-display cn95-sunken">
@@ -91,33 +105,45 @@
                   <!-- 再生／停止・タップテンポ・BPM調整 -->
                   <div class="cn95-transport-row">
                     <button type="button" id="btn-play-toggle" class="btn btn-primary cn95-play-btn" disabled title="Sprint 1で実装予定">
-                      <svg class="cn95-icon-svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                        <polygon points="3,2 14,8 3,14" fill="currentColor"></polygon>
-                      </svg>
+                      <img src="./img/ui-play.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
                       <span>再生</span>
                     </button>
                     <button type="button" id="btn-tap-tempo" class="btn btn-primary cn95-tap-btn" disabled title="Sprint 2で実装予定">
-                      タップテンポ
+                      <img src="./img/ui-tap.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                      <span>タップテンポ</span>
                     </button>
                   </div>
 
                   <div class="cn95-bpm-controls">
-                    <button type="button" id="btn-bpm-minus" class="btn btn-primary cn95-step-btn" disabled aria-label="BPMを下げる">−</button>
+                    <button type="button" id="btn-bpm-minus" class="btn btn-primary cn95-step-btn" disabled aria-label="BPMを下げる">
+                      <img src="./img/ui-minus.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    </button>
                     <input id="bpm-slider" type="range" class="cn95-slider" min="40" max="240" value="120" disabled aria-label="BPMスライダー">
-                    <button type="button" id="btn-bpm-plus" class="btn btn-primary cn95-step-btn" disabled aria-label="BPMを上げる">＋</button>
+                    <button type="button" id="btn-bpm-plus" class="btn btn-primary cn95-step-btn" disabled aria-label="BPMを上げる">
+                      <img src="./img/ui-plus.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    </button>
                   </div>
                 </fieldset>
 
                 <!-- 練習情報 -->
                 <fieldset class="cn95-groupbox cn95-practice-summary">
-                  <legend>今日の練習</legend>
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-records.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>今日の練習</span>
+                  </legend>
                   <div class="cn95-summary-grid">
                     <div class="cn95-summary-item cn95-sunken">
-                      <span class="cn95-summary-label">今日の練習時間</span>
+                      <span class="cn95-summary-label cn95-icon-inline">
+                        <img src="./img/ui-clock.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>今日の練習時間</span>
+                      </span>
                       <strong class="cn95-summary-value" id="today-practice-time">0分</strong>
                     </div>
                     <div class="cn95-summary-item cn95-sunken">
-                      <span class="cn95-summary-label">連続日数</span>
+                      <span class="cn95-summary-label cn95-icon-inline">
+                        <img src="./img/ui-streak.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>連続日数</span>
+                      </span>
                       <strong class="cn95-summary-value" id="current-streak-days">0日</strong>
                     </div>
                   </div>
@@ -128,7 +154,10 @@
               <div class="cn95-col-settings">
                 <!-- 拍子・細分 -->
                 <fieldset class="cn95-groupbox">
-                  <legend>拍子・細分</legend>
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-note.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>拍子・細分</span>
+                  </legend>
                   <div class="cn95-setting-row">
                     <label for="select-time-sig" class="cn95-label">拍子</label>
                     <select id="select-time-sig" class="form-control form-control-sm cn95-select" disabled>
@@ -158,7 +187,10 @@
                     </div>
                   </div>
                   <div class="cn95-setting-row">
-                    <label for="swing-slider" class="cn95-label">スウィング</label>
+                    <label for="swing-slider" class="cn95-label cn95-icon-inline">
+                      <img src="./img/ui-swing.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                      <span>スウィング</span>
+                    </label>
                     <input id="swing-slider" type="range" class="cn95-slider" min="0" max="100" value="0" disabled>
                     <span class="cn95-value-badge">0%</span>
                   </div>
@@ -166,7 +198,10 @@
 
                 <!-- テンポトレーナー -->
                 <fieldset class="cn95-groupbox">
-                  <legend>テンポトレーナー</legend>
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-tempo-trainer.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>テンポトレーナー</span>
+                  </legend>
                   <div class="cn95-setting-row">
                     <label class="cn95-check-label">
                       <input type="checkbox" id="trainer-enabled" disabled> テンポトレーナー ON
@@ -182,7 +217,10 @@
 
                 <!-- 消音小節 -->
                 <fieldset class="cn95-groupbox">
-                  <legend>消音小節</legend>
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-mute-bars.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>消音小節</span>
+                  </legend>
                   <div class="cn95-setting-row cn95-space-between">
                     <label class="cn95-check-label">
                       <input type="checkbox" id="mute-bars-enabled" disabled> 消音小節 ON
@@ -197,7 +235,10 @@
 
                 <!-- ドラム -->
                 <fieldset class="cn95-groupbox">
-                  <legend>ドラム</legend>
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-drum.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>ドラム</span>
+                  </legend>
                   <div class="cn95-setting-row cn95-space-between">
                     <label class="cn95-check-label">
                       <input type="checkbox" id="drum-enabled" disabled> ドラム ON
@@ -207,7 +248,10 @@
                     </select>
                   </div>
                   <div class="cn95-setting-row">
-                    <label for="drum-volume" class="cn95-label">音量</label>
+                    <label for="drum-volume" class="cn95-label cn95-icon-inline">
+                      <img src="./img/ui-volume.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                      <span>音量</span>
+                    </label>
                     <input id="drum-volume" type="range" class="cn95-slider" min="0" max="100" value="70" disabled>
                     <span class="cn95-value-badge">70%</span>
                   </div>
@@ -218,11 +262,20 @@
             <!-- 下段バー -->
             <div class="cn95-main-footer">
               <div class="cn95-footer-actions">
-                <button type="button" class="btn btn-primary" data-screen-target="menu">練習メニューを始める</button>
-                <button type="button" class="btn btn-primary" id="btn-youtube-link" disabled title="優先順位3で実装予定">YouTube連携</button>
+                <button type="button" class="btn btn-primary cn95-icon-inline" data-screen-target="menu">
+                  <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                  <span>練習メニューを始める</span>
+                </button>
+                <button type="button" class="btn btn-primary cn95-icon-inline" id="btn-youtube-link" disabled title="優先順位3で実装予定">
+                  <img src="./img/ui-youtube.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                  <span>YouTube連携</span>
+                </button>
               </div>
               <div class="cn95-click-volume">
-                <label for="click-volume" class="cn95-label">クリック音量</label>
+                <label for="click-volume" class="cn95-label cn95-icon-inline">
+                  <img src="./img/ui-volume.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                  <span>クリック音量</span>
+                </label>
                 <input id="click-volume" type="range" class="cn95-slider" min="0" max="100" value="80" disabled>
                 <span class="cn95-value-badge">80%</span>
               </div>
@@ -232,7 +285,10 @@
           <!-- 2. 練習メニューパネル（優先順位2で詳細レイアウト確定後に実装） -->
           <div id="panel-menu" class="cn95-tab-panel" role="tabpanel" aria-labelledby="tab-menu" hidden>
             <fieldset class="cn95-groupbox cn95-placeholder-box">
-              <legend>練習メニュー</legend>
+              <legend class="cn95-icon-inline">
+                <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                <span>練習メニュー</span>
+              </legend>
               <p class="mb-2">練習メニュー一覧・ステップ編集（M1〜M10）・実行画面は優先順位2で実装します。</p>
               <p class="mb-0 text-muted small">※画面レイアウトおよびサンプルプリセットの採否は着手前に確認して確定します。</p>
             </fieldset>
@@ -241,7 +297,10 @@
           <!-- 3. 記録パネル（優先順位1後半〜優先順位2で詳細レイアウト確定後に実装） -->
           <div id="panel-records" class="cn95-tab-panel" role="tabpanel" aria-labelledby="tab-records" hidden>
             <fieldset class="cn95-groupbox cn95-placeholder-box">
-              <legend>練習記録・ストリーク・バッジ</legend>
+              <legend class="cn95-icon-inline">
+                <img src="./img/ui-badge.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                <span>練習記録・ストリーク・バッジ</span>
+              </legend>
               <p class="mb-2">連続日数・ヒートマップ・累計練習時間は優先順位1後半（Sprint 5）、バッジ一覧・最大BPM履歴は優先順位2で実装します。</p>
               <p class="mb-0 text-muted small">※記録画面の詳細レイアウトは着手前に確認して確定します。</p>
             </fieldset>
@@ -264,35 +323,64 @@
       <span>ClickNote 95</span>
     </div>
     <ul class="cn95-start-list">
-      <li><button type="button" class="cn95-start-item" role="menuitem" data-screen-target="main">メイン画面</button></li>
-      <li><button type="button" class="cn95-start-item" role="menuitem" data-screen-target="menu">練習メニュー</button></li>
-      <li><button type="button" class="cn95-start-item" role="menuitem" data-screen-target="records">記録・ストリーク</button></li>
+      <li>
+        <button type="button" class="cn95-start-item cn95-icon-inline" role="menuitem" data-screen-target="main">
+          <img src="./img/ui-metronome.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+          <span>メイン画面</span>
+        </button>
+      </li>
+      <li>
+        <button type="button" class="cn95-start-item cn95-icon-inline" role="menuitem" data-screen-target="menu">
+          <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+          <span>練習メニュー</span>
+        </button>
+      </li>
+      <li>
+        <button type="button" class="cn95-start-item cn95-icon-inline" role="menuitem" data-screen-target="records">
+          <img src="./img/ui-records.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+          <span>記録・ストリーク</span>
+        </button>
+      </li>
       <li class="cn95-start-divider" role="separator"></li>
-      <li><button type="button" class="cn95-start-item" role="menuitem" disabled>設定（Sprint 5で実装予定）</button></li>
+      <li>
+        <button type="button" class="cn95-start-item cn95-icon-inline" role="menuitem" disabled>
+          <img src="./img/ui-settings.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+          <span>設定（Sprint 5で実装予定）</span>
+        </button>
+      </li>
     </ul>
   </div>
 
   <!-- タスクバー風の下部バー（仕様書 5.1節 採用） -->
   <nav class="cn95-taskbar" aria-label="タスクバー">
     <button type="button" id="btn-start" class="btn btn-primary cn95-start-btn" aria-expanded="false" aria-controls="start-menu">
-      <svg class="cn95-icon-svg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-        <rect x="1" y="1" width="14" height="14" fill="#008080" stroke="#000" stroke-width="1"></rect>
-        <path d="M7 11V4h4v2H9v5a2 2 0 1 1-2-1.7z" fill="#fff"></path>
-      </svg>
+      <img src="./img/clicknote95-icon.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
       <span>スタート</span>
     </button>
 
     <div class="cn95-taskbar-divider" aria-hidden="true"></div>
 
     <div class="cn95-taskbar-buttons">
-      <button type="button" class="btn btn-primary cn95-task-btn is-active" data-screen-target="main">メイン</button>
-      <button type="button" class="btn btn-primary cn95-task-btn" data-screen-target="menu">練習メニュー</button>
-      <button type="button" class="btn btn-primary cn95-task-btn" data-screen-target="records">記録</button>
+      <button type="button" class="btn btn-primary cn95-task-btn cn95-icon-inline is-active" data-screen-target="main">
+        <img src="./img/ui-metronome.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+        <span>メイン</span>
+      </button>
+      <button type="button" class="btn btn-primary cn95-task-btn cn95-icon-inline" data-screen-target="menu">
+        <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+        <span>練習メニュー</span>
+      </button>
+      <button type="button" class="btn btn-primary cn95-task-btn cn95-icon-inline" data-screen-target="records">
+        <img src="./img/ui-records.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+        <span>記録</span>
+      </button>
     </div>
 
     <div class="cn95-taskbar-tray cn95-sunken">
       <span class="cn95-tray-stats" id="taskbar-practice-stats">今日: 0分 | 連続: 0日</span>
-      <span class="cn95-tray-clock" id="taskbar-clock">--:--</span>
+      <span class="cn95-tray-clock cn95-icon-inline">
+        <img src="./img/ui-clock.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+        <span id="taskbar-clock">--:--</span>
+      </span>
     </div>
   </nav>
 

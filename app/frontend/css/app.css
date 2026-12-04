@@ -102,9 +102,18 @@ body.cn95-desktop {
   min-width: 0;
 }
 
-.cn95-title-icon {
+.cn95-title-icon,
+.cn95-pixel-icon {
   image-rendering: pixelated;
   flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.cn95-icon-inline {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
 }
 
 .cn95-title-text {
@@ -323,7 +332,11 @@ body.cn95-desktop {
 
 .cn95-step-btn {
   width: 34px;
-  padding: 3px 0;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-weight: 700;
   flex: 0 0 34px;
 }
