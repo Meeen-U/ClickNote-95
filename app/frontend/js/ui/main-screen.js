@@ -1,10 +1,30 @@
 /**
  * ClickNote 95 メイン画面コントローラ
  *
- * メイン画面上のUI要素（BPM直接入力・スライダー・−／＋ボタン、タップテンポボタン、
+ * 【仕組み・責務】
+ * メイン画面上の操作要素（BPM直接入力・スライダー・−／＋ボタン、タップテンポボタン、
  * 拍インジケーター、小節カウンター、再生／停止ボタン、クリック音量スライダー、
- * ステータスバー、キーボードショートカット等）のイベントを受け取り、
- * MetronomeEngine の操作と画面表示の更新を仲介する。
+ * ステータスバー、キーボードショートカット）のイベントを受け取り、
+ * MetronomeEngine / TapTempoEstimator の操作と画面表示の更新を仲介する。
+ *
+ * 1. BPM変更の一元管理:
+ *    `setBpm(bpm)` を単一の更新口とし、音声エンジン（MetronomeEngine）・
+ *    直接入力欄（#bpm-input）・スライダー（#bpm-slider）・ステータスバー（#status-bpm）
+ *    の4箇所を常に一致させる。再生中に変更された場合も次の拍から新テンポが反映される。
+ *
+ * 2. 直接入力の「入力中」と「確定」の分離:
+ *    数字入力欄（#bpm-input）では "140" を打つ途中の "1" や空文字を途中で書き換えると
+ *    入力が妨害されるため、入力中（input）は有効範囲（20〜300）のときだけエンジン側へ
+ *    即時反映し、範囲外補正や表示書き戻しは確定時（change / blur / Enter / 再生開始）に行う。
+ *
+ * 3. キーボードショートカットの誤発火防止ルール:
+ *    - メイン画面パネル（#panel-main）が表示されているときのみ有効（他タブ表示中は無効）。
+ *    - 修飾キー（Ctrl / Cmd / Alt）押下時はブラウザ標準ショートカットを優先して無視する。
+ *    - テキスト入力欄・セレクトボックス等にフォーカスがあるときは無効化する。
+ *    - クリック音量など BPM 以外の range スライダー操作時は、上下キーをブラウザ標準の
+ *      スライダー増減に譲る（BPM変更で横取りしない）。
+ *    - 対象ショートカット発動時は `event.preventDefault()` を呼び、ボタンフォーカス時の
+ *      二重発火やページスクロールを防止する。
  */
 
 import {
@@ -16,15 +36,29 @@ import {
 } from '../audio/metronome-engine.js';
 import { TapTempoEstimator } from '../audio/tap-tempo.js';
 
+// BPM −／＋ ボタンおよび上下キー（ArrowUp / ArrowDown）1回あたりの増減幅
+const BPM_STEP = 1;
+
+// クリック音量（%）の初期値と許容範囲
+const DEFAULT_VOLUME_PERCENT = 80;
+const MIN_VOLUME_PERCENT = 0;
+const MAX_VOLUME_PERCENT = 100;
+
 export class MainScreen {
   constructor() {
-    // 演奏操作・表示に関わるDOM要素を取得して保持する
+    // --- パネル要素（他タブ表示中のショートカット抑止判定にも使用） ---
+    this.panelMainEl = document.getElementById('panel-main');
+
+    // --- BPM・演奏操作要素 ---
     this.bpmInput = document.getElementById('bpm-input');
     this.bpmMinusBtn = document.getElementById('btn-bpm-minus');
     this.bpmPlusBtn = document.getElementById('btn-bpm-plus');
     this.bpmSlider = document.getElementById('bpm-slider');
     this.tapTempoBtn = document.getElementById('btn-tap-tempo');
     this.beatIndicatorsEl = document.getElementById('beat-indicators');
+    this.beatBoxEls = this.beatIndicatorsEl
+      ? Array.from(this.beatIndicatorsEl.querySelectorAll('.cn95-beat-box'))
+      : [];
     this.barCounterEl = document.getElementById('bar-counter');
     this.playBtn = document.getElementById('btn-play-toggle');
     this.playIconEl = document.getElementById('play-toggle-icon');
@@ -32,15 +66,11 @@ export class MainScreen {
     this.clickVolumeInput = document.getElementById('click-volume');
     this.clickVolumeValueEl = document.getElementById('click-volume-value');
 
-    // ウィンドウ最下部ステータスバーのDOM要素を取得して保持する
+    // --- ステータスバー要素 ---
     this.statusPlaybackEl = document.getElementById('status-playback');
     this.statusBpmEl = document.getElementById('status-bpm');
 
-    // 拍インジケーター内の各拍ボックス要素（1〜4拍）を配列として保持する
-    this.beatBoxEls = this.beatIndicatorsEl
-      ? Array.from(this.beatIndicatorsEl.querySelectorAll('.cn95-beat-box'))
-      : [];
-
+    // --- エンジン・推定器インスタンス ---
     // HTML側の初期BPMと初期音量（%）を読み取り、音声エンジンを初期化する
     const initialBpm = this._readInitialBpm();
     const initialVolumePercent = this._readVolumePercent();
@@ -48,16 +78,17 @@ export class MainScreen {
       bpm: initialBpm,
       volume: initialVolumePercent / 100,
     });
-
-    // タップテンポ推定器（2秒以上の間隔で自動リセット）
+    // タップテンポ推定器（直近間隔の移動平均からBPMを算出・3.5秒以上空くと自動リセット）
     this.tapTempo = new TapTempoEstimator();
 
+    // --- 内部制御フラグ・描画同期状態 ---
     // AudioContext.resume() の非同期処理中にボタン連打で状態が競合するのを防ぐフラグ
     this._isTransitioning = false;
-
     // 拍インジケーターを音声時刻と同期描画するための requestAnimationFrame ID
     this._rafId = null;
   }
+
+  // --- 初期化・イベント登録 ---
 
   /**
    * 初期表示の同期とイベント登録を行う
@@ -71,11 +102,9 @@ export class MainScreen {
    * エンジンの現在状態を画面の各表示要素へ反映する
    */
   render() {
-    this._renderBpmInput();
-    this._renderBpmSlider();
+    this._syncBpmDisplays();
     this._renderPlayButton();
     this._renderVolume(Math.round(this.engine.getVolume() * 100));
-    this._renderStatusBar();
 
     // 停止中は拍インジケーターを消灯状態（小節: 1）で表示する
     this.updateBeatIndicator(
@@ -85,51 +114,58 @@ export class MainScreen {
   }
 
   /**
-   * 画面上の入力欄・ボタン・スライダー等のDOMイベントを登録する
+   * 画面上の入力欄・ボタン・スライダー・ショートカット等のDOMイベントを登録する
    */
   bindEvents() {
-    // 再生／停止ボタンのクリック
+    this._bindTransportEvents();
+    this._bindBpmControlEvents();
+    this._bindVolumeEvents();
+    this._bindShortcutEvents();
+  }
+
+  /**
+   * 再生／停止・タップテンポボタンのクリックイベントを登録する
+   */
+  _bindTransportEvents() {
     if (this.playBtn) {
       this.playBtn.addEventListener('click', () => {
         this.onPlayToggle();
       });
     }
 
-    // タップテンポボタンのクリック
     if (this.tapTempoBtn) {
       this.tapTempoBtn.addEventListener('click', () => {
         this.onTapTempo();
       });
     }
+  }
 
-    // BPM −／＋ ボタンのクリック（1BPM単位で増減）
+  /**
+   * BPM調整UI（−／＋ボタン・スライダー・直接入力欄）のイベントを登録する
+   */
+  _bindBpmControlEvents() {
+    // −／＋ボタン（BPM_STEP=1 単位で増減）
     if (this.bpmMinusBtn) {
       this.bpmMinusBtn.addEventListener('click', () => {
-        this.setBpm(this.engine.getBpm() - 1);
+        this.setBpm(this.engine.getBpm() - BPM_STEP);
       });
     }
     if (this.bpmPlusBtn) {
       this.bpmPlusBtn.addEventListener('click', () => {
-        this.setBpm(this.engine.getBpm() + 1);
+        this.setBpm(this.engine.getBpm() + BPM_STEP);
       });
     }
 
-    // BPMスライダーのドラッグ・変更（input イベントでリアルタイム反映）
+    // BPMスライダー（ドラッグ中の input イベントでリアルタイム反映）
     if (this.bpmSlider) {
       this.bpmSlider.addEventListener('input', () => {
         this.setBpm(this.bpmSlider.value);
       });
     }
 
-    // キーボードショートカット（Space: 再生/停止、↑/↓: BPM±1、T: タップテンポ）
-    document.addEventListener('keydown', (event) => {
-      this._handleKeyDown(event);
-    });
-
-    // BPM直接入力欄のイベント登録（入力中の即時反映・確定時の範囲補正・Enter確定）
+    // BPM直接入力欄（入力中の即時反映・確定時の範囲補正・Enter確定）
     if (this.bpmInput) {
-      // 入力中：許容範囲内（20〜300）の数値なら再生中でも即座にテンポを反映する
-      // ※入力途中（例: "140" を打つ途中の "1" や空文字）では入力欄の文字列を書き換えない
+      // 入力途中の文字（"1" や空文字）は書き換えず、有効範囲内のときだけ即時反映する
       this.bpmInput.addEventListener('input', () => {
         this._handleBpmTyping();
       });
@@ -150,8 +186,12 @@ export class MainScreen {
         }
       });
     }
+  }
 
-    // クリック音量スライダーのドラッグ・変更（input イベントでリアルタイム反映）
+  /**
+   * クリック音量スライダーのイベントを登録する
+   */
+  _bindVolumeEvents() {
     if (this.clickVolumeInput) {
       this.clickVolumeInput.addEventListener('input', () => {
         const percent = this._readVolumePercent();
@@ -162,33 +202,15 @@ export class MainScreen {
   }
 
   /**
-   * BPMを更新し、エンジンおよびBPM関連のすべてのUI（入力欄・スライダー・ステータスバー）を同期する。
-   * 再生中でも次の拍から新しいテンポで発音される。
-   *
-   * @param {number|string} bpm 設定したいBPM値（20〜300にクランプされる）
-   * @returns {number|null} 反映されたBPM値（不正値の場合は null）
+   * 画面全体のキーボードショートカットイベントを登録する
    */
-  setBpm(bpm) {
-    const clamped = clampBpm(bpm);
-    if (clamped === null) {
-      return null;
-    }
-
-    this.engine.setBpm(clamped);
-    this._syncBpmDisplays();
-    return clamped;
+  _bindShortcutEvents() {
+    document.addEventListener('keydown', (event) => {
+      this._handleKeyDown(event);
+    });
   }
 
-  /**
-   * タップテンポ操作時のハンドラ。
-   * 2回目以降のタップで推定された BPM（20〜300）をエンジンとUIへ反映する。
-   */
-  onTapTempo() {
-    const estimatedBpm = this.tapTempo.tap();
-    if (estimatedBpm !== null) {
-      this.setBpm(estimatedBpm);
-    }
-  }
+  // --- 再生制御・拍インジケーター同期 ---
 
   /**
    * 再生中なら停止、停止中なら再生へ切り替える
@@ -295,10 +317,41 @@ export class MainScreen {
     });
   }
 
+  // --- BPM変更・タップテンポ ---
+
+  /**
+   * BPMを更新し、エンジンおよびBPM関連のすべてのUI（入力欄・スライダー・ステータスバー）を同期する。
+   * 再生中でも次の拍から新しいテンポで発音される。
+   *
+   * @param {number|string} bpm 設定したいBPM値（20〜300にクランプされる）
+   * @returns {number|null} 反映されたBPM値（不正値の場合は null）
+   */
+  setBpm(bpm) {
+    const clamped = clampBpm(bpm);
+    if (clamped === null) {
+      return null;
+    }
+
+    this.engine.setBpm(clamped);
+    this._syncBpmDisplays();
+    return clamped;
+  }
+
+  /**
+   * タップテンポ操作時のハンドラ。
+   * 2回目以降のタップで推定された BPM（20〜300）をエンジンとUIへ反映する。
+   */
+  onTapTempo() {
+    const estimatedBpm = this.tapTempo.tap();
+    if (estimatedBpm !== null) {
+      this.setBpm(estimatedBpm);
+    }
+  }
+
   /**
    * BPM入力中の処理。
    * 入力途中の文字を邪魔せず、許容範囲（20〜300）に収まる有効な数値のときだけ
-   * エンジンとステータスバーへリアルタイムに反映する。
+   * エンジン・スライダー・ステータスバーへリアルタイムに反映する。
    */
   _handleBpmTyping() {
     if (!this.bpmInput) {
@@ -344,32 +397,7 @@ export class MainScreen {
     this._syncBpmDisplays();
   }
 
-  /**
-   * BPM関連のUI表示（直接入力欄・スライダー・ステータスバー）をエンジンの現在値に同期する
-   */
-  _syncBpmDisplays() {
-    this._renderBpmInput();
-    this._renderBpmSlider();
-    this._renderStatusBar();
-  }
-
-  /**
-   * エンジンの現在BPMをBPM入力欄へ反映する
-   */
-  _renderBpmInput() {
-    if (this.bpmInput) {
-      this.bpmInput.value = String(this.engine.getBpm());
-    }
-  }
-
-  /**
-   * エンジンの現在BPMをBPMスライダーへ反映する
-   */
-  _renderBpmSlider() {
-    if (this.bpmSlider) {
-      this.bpmSlider.value = String(this.engine.getBpm());
-    }
-  }
+  // --- キーボードショートカット ---
 
   /**
    * 画面全体のキーボードショートカットを処理する。
@@ -381,6 +409,11 @@ export class MainScreen {
    * @param {KeyboardEvent} event
    */
   _handleKeyDown(event) {
+    // メイン画面以外のタブ（「練習メニュー」「記録」）表示中はメイン画面用の操作を発火させない
+    if (!this._isMainPanelVisible()) {
+      return;
+    }
+
     // 修飾キー（Ctrl / Cmd / Alt）が押されているときはブラウザ等のショートカットを優先して無視する
     if (event.ctrlKey || event.metaKey || event.altKey) {
       return;
@@ -400,16 +433,17 @@ export class MainScreen {
       return;
     }
 
-    if (event.key === 'ArrowUp') {
-      // スライダー（input[type="range"]）フォーカス時の標準操作と重複しないよう preventDefault する
-      event.preventDefault();
-      this.setBpm(this.engine.getBpm() + 1);
-      return;
-    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      // クリック音量スライダー（#click-volume）など BPM 以外の range スライダー操作時は、
+      // 上下キーをブラウザ標準のスライダー増減に譲り、BPM変更で横取りしない
+      if (this._isOtherRangeSlider(event.target)) {
+        return;
+      }
 
-    if (event.key === 'ArrowDown') {
+      // #bpm-slider フォーカス時は標準の range 増減と二重適用されないよう preventDefault する
       event.preventDefault();
-      this.setBpm(this.engine.getBpm() - 1);
+      const delta = event.key === 'ArrowUp' ? BPM_STEP : -BPM_STEP;
+      this.setBpm(this.engine.getBpm() + delta);
       return;
     }
 
@@ -419,6 +453,18 @@ export class MainScreen {
         this.onTapTempo();
       }
     }
+  }
+
+  /**
+   * メイン画面パネル（#panel-main）が現在表示中かどうかを判定する。
+   * shell.js のタブ切り替えにより非表示のパネルには `hidden` 属性が付与されるため、
+   * 他タブでの作業中に意図せずメトロノームが再生・テンポ変更されるのを防ぐ。
+   *
+   * @returns {boolean}
+   */
+  _isMainPanelVisible() {
+    // テスト環境等で #panel-main が存在しない場合は表示扱いとする
+    return !this.panelMainEl || !this.panelMainEl.hidden;
   }
 
   /**
@@ -452,6 +498,52 @@ export class MainScreen {
     }
 
     return false;
+  }
+
+  /**
+   * 対象要素が #bpm-slider 以外の range スライダー（例: #click-volume）かどうかを判定する。
+   * 音量スライダー等をキーボードの上下キーで調整しているときに、誤ってBPMが変わるのを防ぐ。
+   *
+   * @param {EventTarget|null} target
+   * @returns {boolean}
+   */
+  _isOtherRangeSlider(target) {
+    if (!target || typeof target.tagName !== 'string') {
+      return false;
+    }
+    const isRangeInput =
+      target.tagName.toUpperCase() === 'INPUT' &&
+      String(target.type || '').toLowerCase() === 'range';
+    return isRangeInput && target !== this.bpmSlider;
+  }
+
+  // --- 画面描画・値読み取りヘルパー ---
+
+  /**
+   * BPM関連のUI表示（直接入力欄・スライダー・ステータスバー）をエンジンの現在値に同期する
+   */
+  _syncBpmDisplays() {
+    this._renderBpmInput();
+    this._renderBpmSlider();
+    this._renderStatusBar();
+  }
+
+  /**
+   * エンジンの現在BPMをBPM入力欄へ反映する
+   */
+  _renderBpmInput() {
+    if (this.bpmInput) {
+      this.bpmInput.value = String(this.engine.getBpm());
+    }
+  }
+
+  /**
+   * エンジンの現在BPMをBPMスライダーへ反映する
+   */
+  _renderBpmSlider() {
+    if (this.bpmSlider) {
+      this.bpmSlider.value = String(this.engine.getBpm());
+    }
   }
 
   /**
@@ -509,13 +601,13 @@ export class MainScreen {
    */
   _readVolumePercent() {
     if (!this.clickVolumeInput) {
-      return 80;
+      return DEFAULT_VOLUME_PERCENT;
     }
     const raw = Number(this.clickVolumeInput.value);
     if (!Number.isFinite(raw)) {
-      return 80;
+      return DEFAULT_VOLUME_PERCENT;
     }
-    return Math.min(100, Math.max(0, Math.round(raw)));
+    return Math.min(MAX_VOLUME_PERCENT, Math.max(MIN_VOLUME_PERCENT, Math.round(raw)));
   }
 }
 
