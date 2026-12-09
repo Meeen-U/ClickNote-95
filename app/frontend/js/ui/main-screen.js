@@ -1,8 +1,9 @@
 /**
  * ClickNote 95 メイン画面コントローラ
  *
- * メイン画面上のUI要素（BPM直接入力、拍インジケーター、小節カウンター、
- * 再生／停止ボタン、クリック音量スライダー、ステータスバー等）のイベントを受け取り、
+ * メイン画面上のUI要素（BPM直接入力・スライダー・−／＋ボタン、タップテンポボタン、
+ * 拍インジケーター、小節カウンター、再生／停止ボタン、クリック音量スライダー、
+ * ステータスバー、キーボードショートカット等）のイベントを受け取り、
  * MetronomeEngine の操作と画面表示の更新を仲介する。
  */
 
@@ -13,11 +14,16 @@ import {
   MetronomeEngine,
   clampBpm,
 } from '../audio/metronome-engine.js';
+import { TapTempoEstimator } from '../audio/tap-tempo.js';
 
 export class MainScreen {
   constructor() {
     // 演奏操作・表示に関わるDOM要素を取得して保持する
     this.bpmInput = document.getElementById('bpm-input');
+    this.bpmMinusBtn = document.getElementById('btn-bpm-minus');
+    this.bpmPlusBtn = document.getElementById('btn-bpm-plus');
+    this.bpmSlider = document.getElementById('bpm-slider');
+    this.tapTempoBtn = document.getElementById('btn-tap-tempo');
     this.beatIndicatorsEl = document.getElementById('beat-indicators');
     this.barCounterEl = document.getElementById('bar-counter');
     this.playBtn = document.getElementById('btn-play-toggle');
@@ -43,6 +49,9 @@ export class MainScreen {
       volume: initialVolumePercent / 100,
     });
 
+    // タップテンポ推定器（2秒以上の間隔で自動リセット）
+    this.tapTempo = new TapTempoEstimator();
+
     // AudioContext.resume() の非同期処理中にボタン連打で状態が競合するのを防ぐフラグ
     this._isTransitioning = false;
 
@@ -63,6 +72,7 @@ export class MainScreen {
    */
   render() {
     this._renderBpmInput();
+    this._renderBpmSlider();
     this._renderPlayButton();
     this._renderVolume(Math.round(this.engine.getVolume() * 100));
     this._renderStatusBar();
@@ -84,6 +94,37 @@ export class MainScreen {
         this.onPlayToggle();
       });
     }
+
+    // タップテンポボタンのクリック
+    if (this.tapTempoBtn) {
+      this.tapTempoBtn.addEventListener('click', () => {
+        this.onTapTempo();
+      });
+    }
+
+    // BPM −／＋ ボタンのクリック（1BPM単位で増減）
+    if (this.bpmMinusBtn) {
+      this.bpmMinusBtn.addEventListener('click', () => {
+        this.setBpm(this.engine.getBpm() - 1);
+      });
+    }
+    if (this.bpmPlusBtn) {
+      this.bpmPlusBtn.addEventListener('click', () => {
+        this.setBpm(this.engine.getBpm() + 1);
+      });
+    }
+
+    // BPMスライダーのドラッグ・変更（input イベントでリアルタイム反映）
+    if (this.bpmSlider) {
+      this.bpmSlider.addEventListener('input', () => {
+        this.setBpm(this.bpmSlider.value);
+      });
+    }
+
+    // キーボードショートカット（Space: 再生/停止、↑/↓: BPM±1、T: タップテンポ）
+    document.addEventListener('keydown', (event) => {
+      this._handleKeyDown(event);
+    });
 
     // BPM直接入力欄のイベント登録（入力中の即時反映・確定時の範囲補正・Enter確定）
     if (this.bpmInput) {
@@ -117,6 +158,35 @@ export class MainScreen {
         this.engine.setVolume(percent / 100);
         this._renderVolume(percent);
       });
+    }
+  }
+
+  /**
+   * BPMを更新し、エンジンおよびBPM関連のすべてのUI（入力欄・スライダー・ステータスバー）を同期する。
+   * 再生中でも次の拍から新しいテンポで発音される。
+   *
+   * @param {number|string} bpm 設定したいBPM値（20〜300にクランプされる）
+   * @returns {number|null} 反映されたBPM値（不正値の場合は null）
+   */
+  setBpm(bpm) {
+    const clamped = clampBpm(bpm);
+    if (clamped === null) {
+      return null;
+    }
+
+    this.engine.setBpm(clamped);
+    this._syncBpmDisplays();
+    return clamped;
+  }
+
+  /**
+   * タップテンポ操作時のハンドラ。
+   * 2回目以降のタップで推定された BPM（20〜300）をエンジンとUIへ反映する。
+   */
+  onTapTempo() {
+    const estimatedBpm = this.tapTempo.tap();
+    if (estimatedBpm !== null) {
+      this.setBpm(estimatedBpm);
     }
   }
 
@@ -248,6 +318,7 @@ export class MainScreen {
     // 許容範囲内の数値であれば、再生中でも次の拍から新テンポで鳴るよう即時反映する
     if (num >= MIN_BPM && num <= MAX_BPM) {
       this.engine.setBpm(num);
+      this._renderBpmSlider();
       this._renderStatusBar();
     }
   }
@@ -269,8 +340,16 @@ export class MainScreen {
       this.engine.setBpm(clamped);
     }
 
-    // 確定後のBPMを入力欄とステータスバーの双方へ書き戻して表示を一致させる
+    // 確定後のBPMを入力欄・スライダー・ステータスバーのすべてへ書き戻して表示を一致させる
+    this._syncBpmDisplays();
+  }
+
+  /**
+   * BPM関連のUI表示（直接入力欄・スライダー・ステータスバー）をエンジンの現在値に同期する
+   */
+  _syncBpmDisplays() {
     this._renderBpmInput();
+    this._renderBpmSlider();
     this._renderStatusBar();
   }
 
@@ -281,6 +360,98 @@ export class MainScreen {
     if (this.bpmInput) {
       this.bpmInput.value = String(this.engine.getBpm());
     }
+  }
+
+  /**
+   * エンジンの現在BPMをBPMスライダーへ反映する
+   */
+  _renderBpmSlider() {
+    if (this.bpmSlider) {
+      this.bpmSlider.value = String(this.engine.getBpm());
+    }
+  }
+
+  /**
+   * 画面全体のキーボードショートカットを処理する。
+   * - Space: 再生／停止
+   * - ArrowUp: BPM +1
+   * - ArrowDown: BPM -1
+   * - t / T: タップテンポ
+   *
+   * @param {KeyboardEvent} event
+   */
+  _handleKeyDown(event) {
+    // 修飾キー（Ctrl / Cmd / Alt）が押されているときはブラウザ等のショートカットを優先して無視する
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
+    // テキスト入力欄やセレクトボックス等にフォーカスがあるときはショートカットを無効にする
+    if (this._isTextInputElement(event.target)) {
+      return;
+    }
+
+    if (event.code === 'Space') {
+      // ボタンフォーカス時の二重発火・ページスクロール・長押し連打を防止する
+      event.preventDefault();
+      if (!event.repeat) {
+        this.onPlayToggle();
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowUp') {
+      // スライダー（input[type="range"]）フォーカス時の標準操作と重複しないよう preventDefault する
+      event.preventDefault();
+      this.setBpm(this.engine.getBpm() + 1);
+      return;
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      this.setBpm(this.engine.getBpm() - 1);
+      return;
+    }
+
+    if (event.key === 't' || event.key === 'T') {
+      event.preventDefault();
+      if (!event.repeat) {
+        this.onTapTempo();
+      }
+    }
+  }
+
+  /**
+   * 対象要素がテキスト入力欄・セレクトボックス・編集可能要素かどうかを判定する。
+   * （input[type="range" | "button" | "checkbox" | "radio"] はショートカット有効とする）
+   *
+   * @param {EventTarget|null} target
+   * @returns {boolean}
+   */
+  _isTextInputElement(target) {
+    if (!target || typeof target.tagName !== 'string') {
+      return false;
+    }
+    if (target.isContentEditable) {
+      return true;
+    }
+
+    const tagName = target.tagName.toUpperCase();
+    if (tagName === 'TEXTAREA' || tagName === 'SELECT') {
+      return true;
+    }
+
+    if (tagName === 'INPUT') {
+      const inputType = String(target.type || 'text').toLowerCase();
+      return (
+        inputType !== 'range' &&
+        inputType !== 'button' &&
+        inputType !== 'checkbox' &&
+        inputType !== 'radio'
+      );
+    }
+
+    return false;
   }
 
   /**
