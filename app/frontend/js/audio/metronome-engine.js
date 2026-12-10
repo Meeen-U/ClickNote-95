@@ -20,7 +20,14 @@
  * 3. 3段階のクリック音色とUI同期の分離:
  *    アクセント拍頭（1200Hz / 1.0）、通常拍頭（800Hz / 0.68）、細分ウラ音（600Hz / 0.34）
  *    を明確に聴き分けられるようにし、拍インジケーター同期キューには拍頭のみを記録する。
+ *
+ * 4. テンポトレーナー（段階的昇速・完走自動停止）との連動:
+ *    先読みスケジューラが小節頭（beat === 1）を予約するタイミングで TempoTrainer を評価し、
+ *    音声予約用の先読み BPM（_scheduledBpm）を更新するとともに、UI 表示用の currentBpm や
+ *    進行ステージ情報は実際の発音時刻に達した時点（_scheduledBarEvents）で同期させる。
  */
+
+import { TempoTrainer } from './tempo-trainer.js';
 
 // BPM の設定可能範囲と初期値
 export const MIN_BPM = 20;
@@ -219,6 +226,7 @@ export class MetronomeEngine {
    * @param {number[]} [options.accentBeats] アクセントを付ける拍番号（1始まり、空配列で全拍OFF）
    * @param {string} [options.subdivision='quarter'] 細分モード（'quarter' | 'eighth' | 'sixteenth' | 'triplet'）
    * @param {number} [options.swing=0] スウィング率（0〜100）
+   * @param {object} [options.tempoTrainer] テンポトレーナー初期設定
    */
   constructor(options = {}) {
     // Web Audio API のコンテキストと全体音量ノード（初回再生時に生成）
@@ -264,6 +272,9 @@ export class MetronomeEngine {
     );
     this.swing = clampSwing(options.swing) ?? DEFAULT_SWING;
 
+    // テンポトレーナー（段階的昇速）状態管理インスタンスと同期用キュー
+    this.tempoTrainer = new TempoTrainer(options.tempoTrainer);
+
     // スケジューリング設定
     this.lookaheadSec = LOOKAHEAD_SEC;
     this.scheduleIntervalMs = SCHEDULE_INTERVAL_MS;
@@ -280,6 +291,14 @@ export class MetronomeEngine {
     this._timerId = null;        // setInterval のタイマーID
     this._activeNodes = new Set(); // 停止時に即キャンセルできるよう保持する発音中／予約済みノード
     this._scheduledBeats = [];   // 画面の拍インジケーター同期用の予約済み拍キュー（拍頭のみ）
+    this._scheduledBpm = this.currentBpm; // 先読み予約計算で使用するBPM（トレーナー昇速時に先行更新）
+    this._scheduledBarEvents = []; // 小節頭でのBPM変更・トレーナー段階情報の画面同期キュー
+    this._activeTrainerStage = {
+      stageBpm: this.currentBpm,
+      stageStartBar: 1,
+      stageStartTime: 0,
+    };
+    this._pendingAutoStopTime = null; // トレーナー完走時に予約された自動停止予定時刻（AudioContext秒）
   }
 
   /**
@@ -310,10 +329,27 @@ export class MetronomeEngine {
     this._nextBar = 1;
     this._nextBeat = 1;
     this._scheduledBeats = [];
-    this._nextNoteTime = this.audioContext.currentTime + START_OFFSET_SEC;
+    this._scheduledBarEvents = [];
+    this._pendingAutoStopTime = null;
+
+    const startTime = this.audioContext.currentTime + START_OFFSET_SEC;
+    this._nextNoteTime = startTime;
+
+    // テンポトレーナー有効時は開始BPMからセッションを開始し、無効時は現在設定中のBPMを使用する
+    if (this.tempoTrainer.isEnabled()) {
+      const initialBpm = this.tempoTrainer.startSession(startTime);
+      this.currentBpm = initialBpm;
+      this._scheduledBpm = initialBpm;
+      this._activeTrainerStage = this.tempoTrainer.getStageSnapshot();
+    } else {
+      this._scheduledBpm = this.currentBpm;
+    }
 
     // 最初の先読み予約を即実行し、以降は一定間隔で先読みを続ける
     this._schedulerTick();
+    if (!this.isPlaying) {
+      return;
+    }
     const timerScope = typeof window !== 'undefined' ? window : globalThis;
     this._timerId = timerScope.setInterval(() => {
       this._schedulerTick();
@@ -325,6 +361,8 @@ export class MetronomeEngine {
    */
   stop() {
     this.isPlaying = false;
+    this._pendingAutoStopTime = null;
+    this._scheduledBarEvents = [];
 
     if (this._timerId !== null) {
       const timerScope = typeof window !== 'undefined' ? window : globalThis;
@@ -345,20 +383,31 @@ export class MetronomeEngine {
     this._activeNodes.clear();
     this._scheduledBeats = [];
 
+    // 手動停止時は未完走としてトレーナーセッションを終了する（currentBpm は停止時点の値を維持）
+    if (this.tempoTrainer.isEnabled()) {
+      this.tempoTrainer.stopSession({ completed: false });
+    }
+    this._scheduledBpm = this.currentBpm;
+
     // 表示・次回再生向けに1小節目1拍目へ戻す
     this.currentBar = 1;
     this.currentBeat = 1;
   }
 
   /**
-   * BPMを設定する（再生中の場合は次の予約拍から新しいテンポ間隔が反映される）
+   * BPMを設定する（再生中の場合は次の予約拍から新しいテンポ間隔が反映される）。
+   * ただしテンポトレーナー有効での再生中は進行破綻を防ぐため手動変更をロックする。
    * @param {number} bpm
    * @returns {number} 反映後のBPM
    */
   setBpm(bpm) {
+    if (this.isPlaying && this.tempoTrainer.isEnabled()) {
+      return this.currentBpm;
+    }
     const validBpm = clampBpm(bpm);
     if (validBpm !== null) {
       this.currentBpm = validBpm;
+      this._scheduledBpm = validBpm;
     }
     return this.currentBpm;
   }
@@ -551,6 +600,78 @@ export class MetronomeEngine {
   }
 
   /**
+   * テンポトレーナーの設定を部分更新する（再生中は設定変更をロックして現在設定を返す）
+   *
+   * @param {object} [partialConfig={}]
+   * @param {object} [options={}]
+   * @returns {object}
+   */
+  configureTempoTrainer(partialConfig = {}, options = {}) {
+    if (this.isPlaying) {
+      return this.tempoTrainer.getConfig();
+    }
+    return this.tempoTrainer.configure(partialConfig, options);
+  }
+
+  /**
+   * テンポトレーナーの有効／無効を切り替える（再生中は変更をロックして現在の状態を返す）
+   *
+   * @param {boolean} enabled
+   * @returns {boolean}
+   */
+  setTempoTrainerEnabled(enabled) {
+    if (this.isPlaying) {
+      return this.tempoTrainer.isEnabled();
+    }
+    return this.tempoTrainer.setEnabled(enabled);
+  }
+
+  /**
+   * テンポトレーナーが有効かどうかを返す
+   * @returns {boolean}
+   */
+  isTempoTrainerEnabled() {
+    return this.tempoTrainer.isEnabled();
+  }
+
+  /**
+   * 直前のテンポトレーナー再生が終了BPMまで完走して自動停止した状態かどうかを返す
+   * @returns {boolean}
+   */
+  isTempoTrainerCompleted() {
+    return this.tempoTrainer.isCompleted();
+  }
+
+  /**
+   * 現在のテンポトレーナー設定オブジェクトのコピーを返す
+   * @returns {object}
+   */
+  getTempoTrainerConfig() {
+    return this.tempoTrainer.getConfig();
+  }
+
+  /**
+   * UI 表示用のテンポトレーナー進行ステータス（状態・ラベル・残り小節／残り秒）を返す
+   * @returns {{
+   *   state: 'off'|'standby'|'running'|'final'|'completed',
+   *   label: string,
+   *   currentBpm: number,
+   *   remainingBars: number|null,
+   *   remainingSeconds: number|null
+   * }}
+   */
+  getTempoTrainerStatus() {
+    return this.tempoTrainer.getStatus({
+      isPlaying: this.isPlaying,
+      currentBar: this.currentBar,
+      currentTimeSec: this.audioContext ? this.audioContext.currentTime : 0,
+      stageBpm: this._activeTrainerStage.stageBpm,
+      stageStartBar: this._activeTrainerStage.stageStartBar,
+      stageStartTime: this._activeTrainerStage.stageStartTime,
+    });
+  }
+
+  /**
    * 指定した AudioContext 時刻に1発のクリック音を合成・予約する。
    * 後方互換のため boolean（true: 'accent', false: 'normal'）も受け付ける。
    *
@@ -612,16 +733,28 @@ export class MetronomeEngine {
 
   /**
    * 現在時刻（AudioContext.currentTime）に到達した予約済み拍イベントを取り出す。
-   * UI側が requestAnimationFrame 等で呼び出し、音とズレない拍表示を行うために使う。
+   * UI側が requestAnimationFrame 等で呼び出し、音とズレない拍表示・トレーナー昇速表示を行うために使う。
    *
    * @returns {Array<{bar: number, beat: number, isAccent: boolean, time: number}>}
    */
   consumeDueBeats() {
-    if (!this.isPlaying || !this.audioContext || this._scheduledBeats.length === 0) {
+    if (!this.isPlaying || !this.audioContext) {
       return [];
     }
 
     const now = this.audioContext.currentTime;
+
+    // 発音時刻に達した小節頭BPM変更・トレーナー段階スナップショットを画面参照用の状態へ反映する
+    while (this._scheduledBarEvents.length > 0 && this._scheduledBarEvents[0].time <= now) {
+      const ev = this._scheduledBarEvents.shift();
+      this.currentBpm = ev.bpm;
+      this._activeTrainerStage = {
+        stageBpm: ev.bpm,
+        stageStartBar: ev.stageStartBar,
+        stageStartTime: ev.stageStartTime,
+      };
+    }
+
     const due = [];
 
     while (this._scheduledBeats.length > 0 && this._scheduledBeats[0].time <= now) {
@@ -629,6 +762,11 @@ export class MetronomeEngine {
       this.currentBar = ev.bar;
       this.currentBeat = ev.beat;
       due.push(ev);
+    }
+
+    // テンポトレーナーの完走予定時刻に達していたら最終拍を鳴らし切ったうえで自動停止を完了する
+    if (this._pendingAutoStopTime !== null && now >= this._pendingAutoStopTime) {
+      this._completeAutoStop();
     }
 
     return due;
@@ -639,6 +777,14 @@ export class MetronomeEngine {
    */
   _schedulerTick() {
     if (!this.isPlaying || !this.audioContext) {
+      return;
+    }
+
+    // すでに完走自動停止が予約されている場合は新規の拍を一切予約せず、到達時刻になったら停止を確定する
+    if (this._pendingAutoStopTime !== null) {
+      if (this.audioContext.currentTime >= this._pendingAutoStopTime) {
+        this._completeAutoStop();
+      }
       return;
     }
 
@@ -655,8 +801,36 @@ export class MetronomeEngine {
       const isAccent = this.isAccentBeat(beat);
       const beatStartTime = this._nextNoteTime;
 
-      // 4分音符基準のBPMから1カウントあたりの秒数を算出（8分音符拍子は4分拍子の半分の長さ＝倍速）
-      const quarterSeconds = 60.0 / this.currentBpm;
+      // テンポトレーナー有効時は各小節の1拍目を予約する時点で昇速および完走判定を行う
+      if (beat === 1 && this.tempoTrainer.isEnabled()) {
+        const evalResult = this.tempoTrainer.evaluateBarStart(bar, beatStartTime);
+        if (evalResult.completed === true) {
+          this._pendingAutoStopTime = beatStartTime;
+          if (this.audioContext.currentTime >= beatStartTime) {
+            this._completeAutoStop();
+          }
+          break;
+        }
+
+        this._scheduledBpm = evalResult.bpm;
+        const snap = this.tempoTrainer.getStageSnapshot();
+        this._scheduledBarEvents.push({
+          bar,
+          time: beatStartTime,
+          bpm: evalResult.bpm,
+          stageStartBar: snap.stageStartBar,
+          stageStartTime: snap.stageStartTime,
+        });
+
+        if (beatStartTime <= this.audioContext.currentTime) {
+          this.currentBpm = evalResult.bpm;
+          this._activeTrainerStage = snap;
+        }
+      }
+
+      // 4分音符基準のBPMから1カウントあたりの秒数を算出（トレーナーOFF時は currentBpm を直接参照して後方互換を維持）
+      const activeBpm = this.tempoTrainer.isEnabled() ? this._scheduledBpm : this.currentBpm;
+      const quarterSeconds = 60.0 / activeBpm;
       const secondsPerBeat = this.beatUnit === 8 ? quarterSeconds * 0.5 : quarterSeconds;
 
       // 1カウント内の細分オフセット（拍頭およびウラ音）をすべて予約する
@@ -682,6 +856,30 @@ export class MetronomeEngine {
         this._nextBar += 1;
       }
     }
+  }
+
+  /**
+   * テンポトレーナーが終了BPMの最終間隔を鳴らし切った際の完走自動停止処理を行う
+   */
+  _completeAutoStop() {
+    if (this._timerId !== null) {
+      const timerScope = typeof window !== 'undefined' ? window : globalThis;
+      timerScope.clearInterval(this._timerId);
+      this._timerId = null;
+    }
+
+    this.isPlaying = false;
+    this._pendingAutoStopTime = null;
+    this._scheduledBeats = [];
+    this._scheduledBarEvents = [];
+
+    this.tempoTrainer.stopSession({ completed: true });
+    this.currentBpm = this.tempoTrainer.getEndBpm();
+    this._scheduledBpm = this.currentBpm;
+    this._activeTrainerStage = this.tempoTrainer.getStageSnapshot();
+
+    this.currentBar = 1;
+    this.currentBeat = 1;
   }
 
   /**
