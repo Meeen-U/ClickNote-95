@@ -160,30 +160,31 @@
                   </legend>
                   <div class="cn95-setting-row">
                     <label for="select-time-sig" class="cn95-label">拍子</label>
-                    <select id="select-time-sig" class="form-control form-control-sm cn95-select" disabled>
-                      <option value="4/4" selected>4/4</option>
+                    <select id="select-time-sig" class="form-control form-control-sm cn95-select" title="拍子を選択">
+                      <option value="2/4">2/4</option>
                       <option value="3/4">3/4</option>
-                      <option value="6/8">6/8</option>
+                      <option value="4/4" selected>4/4</option>
                       <option value="5/4">5/4</option>
+                      <option value="6/8">6/8</option>
                       <option value="7/8">7/8</option>
                     </select>
                   </div>
                   <div class="cn95-setting-row">
                     <span class="cn95-label">アクセント</span>
-                    <div class="cn95-inline-checks">
-                      <label><input type="checkbox" checked disabled> 1</label>
-                      <label><input type="checkbox" disabled> 2</label>
-                      <label><input type="checkbox" disabled> 3</label>
-                      <label><input type="checkbox" disabled> 4</label>
+                    <div class="cn95-inline-checks" id="accent-checkboxes">
+                      <label><input type="checkbox" data-beat="1" checked> 1</label>
+                      <label><input type="checkbox" data-beat="2"> 2</label>
+                      <label><input type="checkbox" data-beat="3"> 3</label>
+                      <label><input type="checkbox" data-beat="4"> 4</label>
                     </div>
                   </div>
                   <div class="cn95-setting-row">
                     <span class="cn95-label">細分</span>
-                    <div class="cn95-inline-checks">
-                      <label><input type="radio" name="subdivision" value="quarter" checked disabled> 4分</label>
-                      <label><input type="radio" name="subdivision" value="eighth" disabled> 8分</label>
-                      <label><input type="radio" name="subdivision" value="sixteenth" disabled> 16分</label>
-                      <label><input type="radio" name="subdivision" value="triplet" disabled> 3連符</label>
+                    <div class="cn95-inline-checks" id="subdivision-radios">
+                      <label><input type="radio" name="subdivision" value="quarter" checked> 4分</label>
+                      <label><input type="radio" name="subdivision" value="eighth"> 8分</label>
+                      <label><input type="radio" name="subdivision" value="sixteenth"> 16分</label>
+                      <label><input type="radio" name="subdivision" value="triplet"> 3連符</label>
                     </div>
                   </div>
                   <div class="cn95-setting-row">
@@ -191,8 +192,8 @@
                       <img src="./img/ui-swing.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
                       <span>スウィング</span>
                     </label>
-                    <input id="swing-slider" type="range" class="cn95-slider" min="0" max="100" value="0" disabled>
-                    <span class="cn95-value-badge">0%</span>
+                    <input id="swing-slider" type="range" class="cn95-slider" min="0" max="100" value="0" disabled title="8分・16分選択時に有効">
+                    <span class="cn95-value-badge is-disabled" id="swing-value">0%</span>
                   </div>
                 </fieldset>
 

@@ -5,6 +5,21 @@
  * JavaScript の setInterval 単体では画面描画などの負荷で数ms〜数十msの揺らぎが生じる。
  * そのため、短い周期（25ms）のタイマーで「少し先（100ms先まで）」の拍を調べ、
  * 実際の音出し時刻は高精度なハードウェア時計（AudioContext.currentTime）へ予約する。
+ *
+ * 【拍子・テンポ基準・細分・スウィングの設計】
+ * 1. テンポ基準（4分音符＝BPM基準）:
+ *    メトロノームの BPM は常に「1分間の4分音符の数」を表す。
+ *    - 4分音符基準の拍子（2/4, 3/4, 4/4, 5/4）: 1カウント = 60 / BPM 秒
+ *    - 8分音符基準の拍子（6/8, 7/8）: 1カウント（8分音符）= (60 / BPM) * 0.5 秒（倍速）
+ *
+ * 2. 音価基準の細分（Subdivision）とスウィング（Swing 0〜100%）:
+ *    スウィング比率 r = 0.5 + (swing / 100) * (2/3 - 0.5) を用いて、
+ *    0% で 50:50（イーブン）、100% で 66.7:33.3（3連シャッフル）に裏拍を後ろへずらす。
+ *    6/8 や 7/8 は基本カウント自体が8分音符のため、4分音符細分は選択不可とし8分に正規化する。
+ *
+ * 3. 3段階のクリック音色とUI同期の分離:
+ *    アクセント拍頭（1200Hz / 1.0）、通常拍頭（800Hz / 0.68）、細分ウラ音（600Hz / 0.34）
+ *    を明確に聴き分けられるようにし、拍インジケーター同期キューには拍頭のみを記録する。
  */
 
 // BPM の設定可能範囲と初期値
@@ -12,16 +27,41 @@ export const MIN_BPM = 20;
 export const MAX_BPM = 300;
 export const DEFAULT_BPM = 120;
 
+// 対応拍子の定義（beatsPerBar: 1小節のカウント数, beatUnit: 分母の音価, defaultAccents: 初期アクセント拍）
+export const TIME_SIGNATURES = Object.freeze({
+  '2/4': Object.freeze({ beatsPerBar: 2, beatUnit: 4, defaultAccents: Object.freeze([1]) }),
+  '3/4': Object.freeze({ beatsPerBar: 3, beatUnit: 4, defaultAccents: Object.freeze([1]) }),
+  '4/4': Object.freeze({ beatsPerBar: 4, beatUnit: 4, defaultAccents: Object.freeze([1]) }),
+  '5/4': Object.freeze({ beatsPerBar: 5, beatUnit: 4, defaultAccents: Object.freeze([1]) }),
+  '6/8': Object.freeze({ beatsPerBar: 6, beatUnit: 8, defaultAccents: Object.freeze([1, 4]) }),
+  '7/8': Object.freeze({ beatsPerBar: 7, beatUnit: 8, defaultAccents: Object.freeze([1]) }),
+});
+
+export const DEFAULT_TIME_SIGNATURE = '4/4';
+export const DEFAULT_SUBDIVISION = 'quarter';
+
+// スウィング率（%）の設定可能範囲と初期値
+export const MIN_SWING = 0;
+export const MAX_SWING = 100;
+export const DEFAULT_SWING = 0;
+
+// 有効な細分モード一覧
+const VALID_SUBDIVISIONS = new Set(['quarter', 'eighth', 'sixteenth', 'triplet']);
+
 // 先読みスケジューラーの動作定数
 const SCHEDULE_INTERVAL_MS = 25; // スケジューラーを回す間隔（ミリ秒）
 const LOOKAHEAD_SEC = 0.1;       // 何秒先までのクリックを予約するか（0.1秒＝100ms）
 const START_OFFSET_SEC = 0.03;   // 再生開始直後の1拍目が過去時刻にならないための安全マージン（秒）
 
 // クリック合成音の音色定数（ベースの低音帯域と被らない中高域に設定）
-const ACCENT_FREQ_HZ = 1200;     // アクセント拍（1拍目など）の周波数
-const NORMAL_FREQ_HZ = 800;      // 通常拍の周波数
-const CLICK_ATTACK_SEC = 0.002;  // 立ち上がり時間（プチッというノイズを防ぐ2msのアタック）
-const CLICK_RELEASE_SEC = 0.038; // 減衰時間（歯切れよく消える38msのリリース）
+const ACCENT_FREQ_HZ = 1200;       // アクセント拍頭の周波数
+const NORMAL_FREQ_HZ = 800;        // 通常拍頭の周波数
+const SUBDIVISION_FREQ_HZ = 600;   // 細分ウラ音の周波数（拍頭より低く控えめにする）
+const ACCENT_PEAK_GAIN = 1.0;      // アクセント拍頭のピーク音量
+const NORMAL_PEAK_GAIN = 0.68;     // 通常拍頭のピーク音量
+const SUBDIVISION_PEAK_GAIN = 0.34; // 細分ウラ音のピーク音量
+const CLICK_ATTACK_SEC = 0.002;    // 立ち上がり時間（プチッというノイズを防ぐ2msのアタック）
+const CLICK_RELEASE_SEC = 0.038;   // 減衰時間（歯切れよく消える38msのリリース）
 
 /**
  * 入力されたBPM値を検証し、整数に丸めたうえで許容範囲（20〜300）に収める。
@@ -39,24 +79,190 @@ export function clampBpm(value) {
   return Math.min(MAX_BPM, Math.max(MIN_BPM, rounded));
 }
 
+/**
+ * 入力されたスウィング率（%）を検証し、整数に丸めたうえで許容範囲（0〜100）に収める。
+ * 数値として解釈できない場合は null を返す。
+ *
+ * @param {number|string} value
+ * @returns {number|null}
+ */
+export function clampSwing(value) {
+  if (value === null || value === '' || typeof value === 'boolean') {
+    return null;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    return null;
+  }
+  const rounded = Math.round(num);
+  return Math.min(MAX_SWING, Math.max(MIN_SWING, rounded));
+}
+
+/**
+ * 指定された拍子文字列に対応する設定オブジェクトを返す。
+ * 未定義の拍子が渡された場合はデフォルト（4/4）の設定を返す。
+ *
+ * @param {string} timeSig
+ * @returns {{beatsPerBar: number, beatUnit: number, defaultAccents: readonly number[]}}
+ */
+export function getTimeSignatureConfig(timeSig) {
+  if (typeof timeSig === 'string' && Object.hasOwn(TIME_SIGNATURES, timeSig)) {
+    return TIME_SIGNATURES[timeSig];
+  }
+  return TIME_SIGNATURES[DEFAULT_TIME_SIGNATURE];
+}
+
+/**
+ * 指定された拍子において、その細分モードが選択可能かどうかを判定する。
+ * 8分音符基準（6/8, 7/8）では1カウントが8分音符のため、4分音符（'quarter'）は選択不可とする。
+ *
+ * @param {string} timeSig
+ * @param {string} subdivision
+ * @returns {boolean}
+ */
+export function isSubdivisionAllowed(timeSig, subdivision) {
+  if (!VALID_SUBDIVISIONS.has(subdivision)) {
+    return false;
+  }
+  const config = getTimeSignatureConfig(timeSig);
+  if (config.beatUnit === 8 && subdivision === 'quarter') {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 指定された拍子で有効な細分モードに正規化する。
+ * 6/8 や 7/8 に 'quarter' が指定された場合は 'eighth' へフォールバックする。
+ *
+ * @param {string} timeSig
+ * @param {string} subdivision
+ * @returns {string}
+ */
+export function normalizeSubdivisionForTimeSignature(timeSig, subdivision) {
+  if (isSubdivisionAllowed(timeSig, subdivision)) {
+    return subdivision;
+  }
+  const config = getTimeSignatureConfig(timeSig);
+  return config.beatUnit === 8 ? 'eighth' : DEFAULT_SUBDIVISION;
+}
+
+/**
+ * 指定された拍子・細分の組み合わせでスウィングが適用されるかを判定する。
+ * 均等2分割（4分拍子の8分・16分、8分拍子の16分）のみスウィング対象とする。
+ *
+ * @param {string} timeSig
+ * @param {string} subdivision
+ * @returns {boolean}
+ */
+export function isSwingApplicable(timeSig, subdivision) {
+  const config = getTimeSignatureConfig(timeSig);
+  const normalized = normalizeSubdivisionForTimeSignature(timeSig, subdivision);
+
+  if (config.beatUnit === 4) {
+    return normalized === 'eighth' || normalized === 'sixteenth';
+  }
+  // beatUnit === 8 の場合は8分カウントを2分割する 'sixteenth' のみスウィング対象
+  return normalized === 'sixteenth';
+}
+
+/**
+ * 1カウント（1拍）内における細分クリックの相対オフセット配列（0.0〜1.0未満）を算出する。
+ *
+ * @param {string} timeSig
+ * @param {string} subdivision
+ * @param {number} [swingPercent=0]
+ * @returns {number[]}
+ */
+export function computeSubdivisionOffsets(timeSig, subdivision, swingPercent = DEFAULT_SWING) {
+  const config = getTimeSignatureConfig(timeSig);
+  const normalized = normalizeSubdivisionForTimeSignature(timeSig, subdivision);
+  const swing = clampSwing(swingPercent) ?? DEFAULT_SWING;
+
+  // スウィング比率: 0% で 0.5（50:50 イーブン）、100% で 2/3（≒66.7:33.3 3連シャッフル）
+  const r = 0.5 + (swing / 100) * (2 / 3 - 0.5);
+
+  if (config.beatUnit === 8) {
+    switch (normalized) {
+      case 'sixteenth':
+        return [0, r];
+      case 'triplet':
+        return [0, 1 / 3, 2 / 3];
+      case 'eighth':
+      default:
+        return [0];
+    }
+  }
+
+  // beatUnit === 4 の場合
+  switch (normalized) {
+    case 'eighth':
+      return [0, r];
+    case 'sixteenth':
+      // 8分音符ペアごとの裏拍（2発目・4発目）に同じスウィング比率を適用する
+      return [0, 0.5 * r, 0.5, 0.5 + 0.5 * r];
+    case 'triplet':
+      return [0, 1 / 3, 2 / 3];
+    case 'quarter':
+    default:
+      return [0];
+  }
+}
+
 export class MetronomeEngine {
   /**
    * @param {object} [options]
    * @param {number} [options.bpm=120] 初期BPM（20〜300）
    * @param {number} [options.volume=0.8] 初期クリック音量（0.0〜1.0）
-   * @param {number} [options.beatsPerBar=4] 1小節あたりの拍数
-   * @param {number[]} [options.accentBeats=[1]] アクセントを付ける拍番号（1始まり）
+   * @param {string} [options.timeSignature='4/4'] 初期拍子（'2/4' | '3/4' | '4/4' | '5/4' | '6/8' | '7/8'）
+   * @param {number} [options.beatsPerBar] 後方互換用（timeSignature 未指定時のみ参照）
+   * @param {number[]} [options.accentBeats] アクセントを付ける拍番号（1始まり、空配列で全拍OFF）
+   * @param {string} [options.subdivision='quarter'] 細分モード（'quarter' | 'eighth' | 'sixteenth' | 'triplet'）
+   * @param {number} [options.swing=0] スウィング率（0〜100）
    */
   constructor(options = {}) {
     // Web Audio API のコンテキストと全体音量ノード（初回再生時に生成）
     this.audioContext = null;
     this.masterGain = null;
 
+    // 拍子設定の初期化（後方互換のため timeSignature 未指定かつ beatsPerBar 指定時も維持する）
+    const hasValidTimeSig = typeof options.timeSignature === 'string'
+      && Object.hasOwn(TIME_SIGNATURES, options.timeSignature);
+
+    if (hasValidTimeSig) {
+      this.timeSignature = options.timeSignature;
+      const config = getTimeSignatureConfig(this.timeSignature);
+      this.beatsPerBar = config.beatsPerBar;
+      this.beatUnit = config.beatUnit;
+    } else if (Number.isInteger(options.beatsPerBar) && options.beatsPerBar >= 1) {
+      const matchedEntry = Object.entries(TIME_SIGNATURES)
+        .find(([, cfg]) => cfg.beatUnit === 4 && cfg.beatsPerBar === options.beatsPerBar);
+      this.timeSignature = matchedEntry ? matchedEntry[0] : DEFAULT_TIME_SIGNATURE;
+      this.beatsPerBar = options.beatsPerBar;
+      this.beatUnit = 4;
+    } else {
+      this.timeSignature = DEFAULT_TIME_SIGNATURE;
+      const config = getTimeSignatureConfig(this.timeSignature);
+      this.beatsPerBar = config.beatsPerBar;
+      this.beatUnit = config.beatUnit;
+    }
+
     // 演奏設定パラメータ
     this.currentBpm = clampBpm(options.bpm) ?? DEFAULT_BPM;
     this.volume = this._clampVolume(options.volume ?? 0.8);
-    this.beatsPerBar = options.beatsPerBar ?? 4;
-    this.accentBeats = new Set(options.accentBeats ?? [1]);
+    this.accentBeats = new Set();
+    if (Array.isArray(options.accentBeats)) {
+      this.setAccentBeats(options.accentBeats);
+    } else {
+      const defaultConfig = getTimeSignatureConfig(this.timeSignature);
+      this.setAccentBeats(defaultConfig.defaultAccents);
+    }
+
+    this.subdivision = normalizeSubdivisionForTimeSignature(
+      this.timeSignature,
+      options.subdivision ?? DEFAULT_SUBDIVISION
+    );
+    this.swing = clampSwing(options.swing) ?? DEFAULT_SWING;
 
     // スケジューリング設定
     this.lookaheadSec = LOOKAHEAD_SEC;
@@ -73,7 +279,7 @@ export class MetronomeEngine {
     this._nextBeat = 1;          // 次に予約する拍番号
     this._timerId = null;        // setInterval のタイマーID
     this._activeNodes = new Set(); // 停止時に即キャンセルできるよう保持する発音中／予約済みノード
-    this._scheduledBeats = [];   // 画面の拍インジケーター同期用の予約済み拍キュー
+    this._scheduledBeats = [];   // 画面の拍インジケーター同期用の予約済み拍キュー（拍頭のみ）
   }
 
   /**
@@ -108,7 +314,8 @@ export class MetronomeEngine {
 
     // 最初の先読み予約を即実行し、以降は一定間隔で先読みを続ける
     this._schedulerTick();
-    this._timerId = window.setInterval(() => {
+    const timerScope = typeof window !== 'undefined' ? window : globalThis;
+    this._timerId = timerScope.setInterval(() => {
       this._schedulerTick();
     }, this.scheduleIntervalMs);
   }
@@ -120,7 +327,8 @@ export class MetronomeEngine {
     this.isPlaying = false;
 
     if (this._timerId !== null) {
-      window.clearInterval(this._timerId);
+      const timerScope = typeof window !== 'undefined' ? window : globalThis;
+      timerScope.clearInterval(this._timerId);
       this._timerId = null;
     }
 
@@ -185,6 +393,155 @@ export class MetronomeEngine {
   }
 
   /**
+   * 拍子を変更する。再生中であっても安全に次の予約拍から新拍子を適用する。
+   *
+   * @param {string} timeSig 拍子文字列（'2/4' | '3/4' | '4/4' | '5/4' | '6/8' | '7/8'）
+   * @param {number[]|null} [accentBeats=null] 変更後のアクセント拍（省略・null時は拍子の初期アクセントを適用）
+   * @returns {string} 反映後の拍子
+   */
+  setTimeSignature(timeSig, accentBeats = null) {
+    if (typeof timeSig !== 'string' || !Object.hasOwn(TIME_SIGNATURES, timeSig)) {
+      return this.timeSignature;
+    }
+
+    const config = getTimeSignatureConfig(timeSig);
+    this.timeSignature = timeSig;
+    this.beatsPerBar = config.beatsPerBar;
+    this.beatUnit = config.beatUnit;
+
+    // 拍子変更に伴いアクセントと細分モードを新しい拍子に適合させる
+    this.setAccentBeats(Array.isArray(accentBeats) ? accentBeats : config.defaultAccents);
+    this.subdivision = normalizeSubdivisionForTimeSignature(this.timeSignature, this.subdivision);
+
+    // 再生中に拍数が減った場合（例: 5拍目予約予定で 3/4 に変更）、次の小節の1拍目へ安全に折り返す
+    if (this._nextBeat > this.beatsPerBar) {
+      this._nextBeat = 1;
+      this._nextBar += 1;
+    }
+    if (this.currentBeat > this.beatsPerBar) {
+      this.currentBeat = 1;
+    }
+
+    return this.timeSignature;
+  }
+
+  /**
+   * 現在の拍子文字列を返す
+   * @returns {string}
+   */
+  getTimeSignature() {
+    return this.timeSignature;
+  }
+
+  /**
+   * 現在の1小節あたりの拍数（カウント数）を返す
+   * @returns {number}
+   */
+  getBeatsPerBar() {
+    return this.beatsPerBar;
+  }
+
+  /**
+   * 現在の拍子の分母の音価（4 または 8）を返す
+   * @returns {number}
+   */
+  getBeatUnit() {
+    return this.beatUnit;
+  }
+
+  /**
+   * アクセント拍の一覧を設定する（1〜beatsPerBar の範囲外の値は除外、空配列で全拍OFF）。
+   *
+   * @param {number[]|readonly number[]} accentBeats
+   * @returns {number[]} 反映後の昇順アクセント拍配列
+   */
+  setAccentBeats(accentBeats) {
+    if (!Array.isArray(accentBeats)) {
+      return this.getAccentBeats();
+    }
+
+    const nextAccents = new Set();
+    for (const beat of accentBeats) {
+      const num = Number(beat);
+      if (Number.isInteger(num) && num >= 1 && num <= this.beatsPerBar) {
+        nextAccents.add(num);
+      }
+    }
+    this.accentBeats = nextAccents;
+    return this.getAccentBeats();
+  }
+
+  /**
+   * 指定した1つの拍のアクセントON/OFFを切り替える。
+   *
+   * @param {number} beat 拍番号（1始まり）
+   * @param {boolean} enabled
+   * @returns {number[]} 反映後の昇順アクセント拍配列
+   */
+  setBeatAccent(beat, enabled) {
+    const num = Number(beat);
+    if (Number.isInteger(num) && num >= 1 && num <= this.beatsPerBar) {
+      if (enabled) {
+        this.accentBeats.add(num);
+      } else {
+        this.accentBeats.delete(num);
+      }
+    }
+    return this.getAccentBeats();
+  }
+
+  /**
+   * 現在アクセントが設定されている拍番号の昇順配列を返す
+   * @returns {number[]}
+   */
+  getAccentBeats() {
+    return Array.from(this.accentBeats).sort((a, b) => a - b);
+  }
+
+  /**
+   * 細分モードを設定する（現在の拍子で許可されない場合は自動正規化される）
+   *
+   * @param {string} subdivision
+   * @returns {string} 反映後の細分モード
+   */
+  setSubdivision(subdivision) {
+    if (VALID_SUBDIVISIONS.has(subdivision)) {
+      this.subdivision = normalizeSubdivisionForTimeSignature(this.timeSignature, subdivision);
+    }
+    return this.subdivision;
+  }
+
+  /**
+   * 現在の細分モードを返す
+   * @returns {string}
+   */
+  getSubdivision() {
+    return this.subdivision;
+  }
+
+  /**
+   * スウィング率（0〜100%）を設定する
+   *
+   * @param {number} swingPercent
+   * @returns {number} 反映後のスウィング率
+   */
+  setSwing(swingPercent) {
+    const validSwing = clampSwing(swingPercent);
+    if (validSwing !== null) {
+      this.swing = validSwing;
+    }
+    return this.swing;
+  }
+
+  /**
+   * 現在のスウィング率（0〜100%）を返す
+   * @returns {number}
+   */
+  getSwing() {
+    return this.swing;
+  }
+
+  /**
    * 指定拍番号（1始まり）がアクセント拍かどうかを判定する
    * @param {number} beat
    * @returns {boolean}
@@ -194,13 +551,32 @@ export class MetronomeEngine {
   }
 
   /**
-   * 指定した AudioContext 時刻に1発のクリック音を合成・予約する
+   * 指定した AudioContext 時刻に1発のクリック音を合成・予約する。
+   * 後方互換のため boolean（true: 'accent', false: 'normal'）も受け付ける。
+   *
    * @param {number} time 発音時刻（AudioContext.currentTime 基準・秒）
-   * @param {boolean} isAccent アクセント拍かどうか
+   * @param {'accent'|'normal'|'subdivision'|boolean} [clickTypeOrIsAccent='normal'] クリック種別
    */
-  scheduleClick(time, isAccent) {
+  scheduleClick(time, clickTypeOrIsAccent = 'normal') {
     if (!this.audioContext || !this.masterGain) {
       return;
+    }
+
+    let clickType = 'normal';
+    if (clickTypeOrIsAccent === true || clickTypeOrIsAccent === 'accent') {
+      clickType = 'accent';
+    } else if (clickTypeOrIsAccent === 'subdivision') {
+      clickType = 'subdivision';
+    }
+
+    let freqHz = NORMAL_FREQ_HZ;
+    let peakGain = NORMAL_PEAK_GAIN;
+    if (clickType === 'accent') {
+      freqHz = ACCENT_FREQ_HZ;
+      peakGain = ACCENT_PEAK_GAIN;
+    } else if (clickType === 'subdivision') {
+      freqHz = SUBDIVISION_FREQ_HZ;
+      peakGain = SUBDIVISION_PEAK_GAIN;
     }
 
     const osc = this.audioContext.createOscillator();
@@ -208,10 +584,8 @@ export class MetronomeEngine {
 
     // 三角波（triangle）で倍音を少し持たせ、ベース音の中でも聴き取りやすいクリック音にする
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(isAccent ? ACCENT_FREQ_HZ : NORMAL_FREQ_HZ, time);
+    osc.frequency.setValueAtTime(freqHz, time);
 
-    // アクセント拍は音量を大きく、通常拍はやや抑えて拍の頭を分かりやすくする
-    const peakGain = isAccent ? 1.0 : 0.68;
     const attackEnd = time + CLICK_ATTACK_SEC;
     const stopTime = attackEnd + CLICK_RELEASE_SEC;
 
@@ -261,7 +635,7 @@ export class MetronomeEngine {
   }
 
   /**
-   * 先読み範囲（現在時刻＋100ms）に入る拍をすべて Web Audio へ予約し、次の拍へポインタを進める
+   * 先読み範囲（現在時刻＋100ms）に入る拍と細分音を Web Audio へ予約し、次の拍へポインタを進める
    */
   _schedulerTick() {
     if (!this.isPlaying || !this.audioContext) {
@@ -279,14 +653,26 @@ export class MetronomeEngine {
       const bar = this._nextBar;
       const beat = this._nextBeat;
       const isAccent = this.isAccentBeat(beat);
-      const time = this._nextNoteTime;
+      const beatStartTime = this._nextNoteTime;
 
-      // 音声の予約と、画面同期用キューへの記録を行う
-      this.scheduleClick(time, isAccent);
-      this._scheduledBeats.push({ bar, beat, isAccent, time });
+      // 4分音符基準のBPMから1カウントあたりの秒数を算出（8分音符拍子は4分拍子の半分の長さ＝倍速）
+      const quarterSeconds = 60.0 / this.currentBpm;
+      const secondsPerBeat = this.beatUnit === 8 ? quarterSeconds * 0.5 : quarterSeconds;
 
-      // 現在のBPMから1拍あたりの秒数（60 / BPM）を計算し、次の拍の予定時刻を進める
-      const secondsPerBeat = 60.0 / this.currentBpm;
+      // 1カウント内の細分オフセット（拍頭およびウラ音）をすべて予約する
+      const offsets = computeSubdivisionOffsets(this.timeSignature, this.subdivision, this.swing);
+      for (let subIndex = 0; subIndex < offsets.length; subIndex += 1) {
+        const clickTime = beatStartTime + offsets[subIndex] * secondsPerBeat;
+        const clickType = subIndex === 0
+          ? (isAccent ? 'accent' : 'normal')
+          : 'subdivision';
+        this.scheduleClick(clickTime, clickType);
+      }
+
+      // 拍インジケーターが細分ウラ音で誤更新されないよう、拍頭（subIndex === 0）のみを記録する
+      this._scheduledBeats.push({ bar, beat, isAccent, time: beatStartTime });
+
+      // 次の拍の予定時刻を進める
       this._nextNoteTime += secondsPerBeat;
 
       // 拍番号を進め、小節末に達したら次の小節の1拍目へ折り返す
@@ -303,7 +689,8 @@ export class MetronomeEngine {
    */
   _ensureAudioContext() {
     if (!this.audioContext) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const scope = typeof window !== 'undefined' ? window : globalThis;
+      const AudioCtx = scope.AudioContext || scope.webkitAudioContext;
       this.audioContext = new AudioCtx();
       this.masterGain = this.audioContext.createGain();
       this.masterGain.gain.setValueAtTime(this.volume, this.audioContext.currentTime);
