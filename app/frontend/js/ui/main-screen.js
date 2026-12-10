@@ -21,18 +21,28 @@
  *    - メイン画面パネル（#panel-main）が表示されているときのみ有効（他タブ表示中は無効）。
  *    - 修飾キー（Ctrl / Cmd / Alt）押下時はブラウザ標準ショートカットを優先して無視する。
  *    - テキスト入力欄・セレクトボックス等にフォーカスがあるときは無効化する。
- *    - クリック音量など BPM 以外の range スライダー操作時は、上下キーをブラウザ標準の
- *      スライダー増減に譲る（BPM変更で横取りしない）。
+ *    - クリック音量やスウィングなど BPM 以外の range スライダー操作時は、上下キーを
+ *      ブラウザ標準のスライダー増減に譲る（BPM変更で横取りしない）。
  *    - 対象ショートカット発動時は `event.preventDefault()` を呼び、ボタンフォーカス時の
  *      二重発火やページスクロールを防止する。
+ *
+ * 4. 拍子・アクセント・細分・スウィングの連動:
+ *    - 拍子変更時はエンジンの拍数・初期アクセント（6/8は1,4拍目、他は1拍目）と
+ *      細分の正規化（6/8・7/8で4分不可→8分へ自動切替）を反映したうえで、
+ *      拍インジケーターとアクセントチェックボックスを新しい拍数で動的に再生成する。
+ *    - 細分変更時は `isSwingApplicable` に応じてスウィングスライダーの有効／無効を切り替える。
  */
 
 import {
   DEFAULT_BPM,
+  DEFAULT_TIME_SIGNATURE,
   MAX_BPM,
   MIN_BPM,
   MetronomeEngine,
   clampBpm,
+  clampSwing,
+  isSubdivisionAllowed,
+  isSwingApplicable,
 } from '../audio/metronome-engine.js';
 import { TapTempoEstimator } from '../audio/tap-tempo.js';
 
@@ -70,12 +80,21 @@ export class MainScreen {
     this.statusPlaybackEl = document.getElementById('status-playback');
     this.statusBpmEl = document.getElementById('status-bpm');
 
+    // --- リズム設定要素（拍子・アクセント・細分・スウィング） ---
+    this.timeSigSelect = document.getElementById('select-time-sig');
+    this.accentCheckboxesEl = document.getElementById('accent-checkboxes');
+    this.subdivisionRadios = Array.from(document.querySelectorAll('input[name="subdivision"]'));
+    this.swingSlider = document.getElementById('swing-slider');
+    this.swingValueEl = document.getElementById('swing-value');
+
     // --- エンジン・推定器インスタンス ---
-    // HTML側の初期BPMと初期音量（%）を読み取り、音声エンジンを初期化する
+    // HTML側の初期BPM・初期拍子・初期音量（%）を読み取り、音声エンジンを初期化する
     const initialBpm = this._readInitialBpm();
+    const initialTimeSig = this._readInitialTimeSignature();
     const initialVolumePercent = this._readVolumePercent();
     this.engine = new MetronomeEngine({
       bpm: initialBpm,
+      timeSignature: initialTimeSig,
       volume: initialVolumePercent / 100,
     });
     // タップテンポ推定器（直近間隔の移動平均からBPMを算出・3.5秒以上空くと自動リセット）
@@ -103,6 +122,7 @@ export class MainScreen {
    */
   render() {
     this._syncBpmDisplays();
+    this._syncRhythmControls();
     this._renderPlayButton();
     this._renderVolume(Math.round(this.engine.getVolume() * 100));
 
@@ -119,6 +139,7 @@ export class MainScreen {
   bindEvents() {
     this._bindTransportEvents();
     this._bindBpmControlEvents();
+    this._bindRhythmSettingEvents();
     this._bindVolumeEvents();
     this._bindShortcutEvents();
   }
@@ -184,6 +205,49 @@ export class MainScreen {
           this._commitBpmInput();
           this.bpmInput.blur();
         }
+      });
+    }
+  }
+
+  /**
+   * 拍子・アクセント・細分・スウィング設定UIのイベントを登録する
+   */
+  _bindRhythmSettingEvents() {
+    // 拍子セレクトの変更
+    if (this.timeSigSelect) {
+      this.timeSigSelect.addEventListener('change', () => {
+        this.onTimeSignatureChange(this.timeSigSelect.value);
+      });
+    }
+
+    // アクセント位置チェックボックスの変更（動的再生成されるため親要素でイベント委譲する）
+    if (this.accentCheckboxesEl) {
+      this.accentCheckboxesEl.addEventListener('change', (event) => {
+        const target = event.target;
+        if (
+          target &&
+          target.tagName === 'INPUT' &&
+          target.type === 'checkbox' &&
+          target.dataset.beat
+        ) {
+          this.onAccentToggle(Number(target.dataset.beat), target.checked);
+        }
+      });
+    }
+
+    // 細分ラジオボタンの変更
+    for (const radio of this.subdivisionRadios) {
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          this.onSubdivisionChange(radio.value);
+        }
+      });
+    }
+
+    // スウィングスライダーのドラッグ・変更（input イベントでリアルタイム反映）
+    if (this.swingSlider) {
+      this.swingSlider.addEventListener('input', () => {
+        this.onSwingChange(this.swingSlider.value);
       });
     }
   }
@@ -582,6 +646,190 @@ export class MainScreen {
     if (this.statusBpmEl) {
       this.statusBpmEl.textContent = `${this.engine.getBpm()} BPM`;
     }
+  }
+
+  // --- 拍子・アクセント・細分・スウィング ---
+
+  /**
+   * 拍子変更時のハンドラ。
+   * エンジンへ新しい拍子を反映（初期アクセント再設定・6/8や7/8の4分→8分自動正規化）し、
+   * 拍インジケーター・アクセントチェックボックス・細分・スウィングUIをすべて連動更新する。
+   *
+   * @param {string} timeSig 拍子文字列（例: '4/4', '6/8'）
+   */
+  onTimeSignatureChange(timeSig) {
+    this.engine.setTimeSignature(timeSig);
+    this._syncRhythmControls();
+    this.updateBeatIndicator(
+      this.engine.isPlaying ? this.engine.currentBeat : null,
+      this.engine.currentBar,
+    );
+  }
+
+  /**
+   * アクセント位置チェックボックスの ON/OFF 変更時のハンドラ。
+   * エンジン側のアクセント設定を更新し、左カラムの拍インジケーター色分けも即座に反映する。
+   *
+   * @param {number} beat 拍番号（1始まり）
+   * @param {boolean} enabled アクセント有効なら true
+   */
+  onAccentToggle(beat, enabled) {
+    this.engine.setBeatAccent(beat, enabled);
+    this.updateBeatIndicator(
+      this.engine.isPlaying ? this.engine.currentBeat : null,
+      this.engine.currentBar,
+    );
+  }
+
+  /**
+   * 細分ラジオボタン変更時のハンドラ。
+   * エンジンへ細分を設定し、2分割系の細分（4分拍子の8分・16分、8分拍子の16分）かどうかに応じて
+   * スウィングスライダーの有効状態を更新する。
+   *
+   * @param {string} subdivision 'quarter' | 'eighth' | 'sixteenth' | 'triplet'
+   */
+  onSubdivisionChange(subdivision) {
+    this.engine.setSubdivision(subdivision);
+    this._renderSubdivisionRadios();
+    this._renderSwingControl();
+  }
+
+  /**
+   * スウィングスライダー変更時のハンドラ。
+   * 0〜100 にクランプしてエンジンへ反映し、横のパーセント表示をリアルタイム更新する。
+   *
+   * @param {number|string} swingPercent スウィング率（0〜100）
+   */
+  onSwingChange(swingPercent) {
+    const clamped = clampSwing(swingPercent);
+    if (clamped === null) {
+      return;
+    }
+    this.engine.setSwing(clamped);
+    this._renderSwingControl();
+  }
+
+  /**
+   * リズム設定UI全体（拍子・拍インジケーター・アクセント・細分・スウィング）をエンジン状態に同期する
+   */
+  _syncRhythmControls() {
+    this._renderTimeSignatureSelect();
+    this._renderBeatIndicators();
+    this._renderAccentCheckboxes();
+    this._renderSubdivisionRadios();
+    this._renderSwingControl();
+  }
+
+  /**
+   * 拍子セレクトの選択状態をエンジンの現在値に同期する
+   */
+  _renderTimeSignatureSelect() {
+    if (this.timeSigSelect) {
+      this.timeSigSelect.value = this.engine.getTimeSignature();
+    }
+  }
+
+  /**
+   * 現在の拍数（2〜7拍）に合わせて左カラムの拍インジケーター（.cn95-beat-box）を再生成する
+   */
+  _renderBeatIndicators() {
+    if (!this.beatIndicatorsEl) {
+      return;
+    }
+
+    const beatsPerBar = this.engine.getBeatsPerBar();
+    this.beatIndicatorsEl.innerHTML = '';
+
+    const boxes = [];
+    for (let beat = 1; beat <= beatsPerBar; beat += 1) {
+      const box = document.createElement('span');
+      box.className = 'cn95-beat-box';
+      box.dataset.beat = String(beat);
+      box.textContent = String(beat);
+      this.beatIndicatorsEl.appendChild(box);
+      boxes.push(box);
+    }
+    this.beatBoxEls = boxes;
+  }
+
+  /**
+   * 現在の拍数（1〜N）とアクセント設定に合わせてアクセントチェックボックスを動的生成する
+   */
+  _renderAccentCheckboxes() {
+    if (!this.accentCheckboxesEl) {
+      return;
+    }
+
+    const beatsPerBar = this.engine.getBeatsPerBar();
+    this.accentCheckboxesEl.innerHTML = '';
+
+    for (let beat = 1; beat <= beatsPerBar; beat += 1) {
+      const label = document.createElement('label');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.dataset.beat = String(beat);
+      checkbox.checked = this.engine.isAccentBeat(beat);
+
+      label.appendChild(checkbox);
+      label.appendChild(document.createTextNode(` ${beat}`));
+      this.accentCheckboxesEl.appendChild(label);
+    }
+  }
+
+  /**
+   * 細分ラジオボタンの選択状態と、拍子に応じた選択可否（6/8・7/8での4分無効化）を同期する
+   */
+  _renderSubdivisionRadios() {
+    const timeSig = this.engine.getTimeSignature();
+    const currentSubdivision = this.engine.getSubdivision();
+
+    for (const radio of this.subdivisionRadios) {
+      const allowed = isSubdivisionAllowed(timeSig, radio.value);
+      radio.disabled = !allowed;
+      radio.checked = radio.value === currentSubdivision;
+
+      const label = radio.closest('label');
+      if (label) {
+        label.classList.toggle('is-disabled', !allowed);
+        label.title = allowed ? '' : '6/8・7/8拍子では4分音符は選択できません';
+      }
+    }
+  }
+
+  /**
+   * スウィングスライダーの有効／無効・値・パーセント表示をエンジン状態に同期する
+   */
+  _renderSwingControl() {
+    const timeSig = this.engine.getTimeSignature();
+    const subdivision = this.engine.getSubdivision();
+    const applicable = isSwingApplicable(timeSig, subdivision);
+    const swingPercent = this.engine.getSwing();
+
+    if (this.swingSlider) {
+      this.swingSlider.disabled = !applicable;
+      this.swingSlider.value = String(swingPercent);
+      const disabledReason = this.engine.getBeatUnit() === 8
+        ? '6/8・7/8拍子では16分選択時に有効'
+        : '8分・16分選択時に有効';
+      this.swingSlider.title = applicable
+        ? `スウィング: ${swingPercent}%`
+        : disabledReason;
+    }
+    if (this.swingValueEl) {
+      this.swingValueEl.textContent = `${swingPercent}%`;
+      this.swingValueEl.classList.toggle('is-disabled', !applicable);
+    }
+  }
+
+  /**
+   * 初期化時に拍子セレクトの値を読み取る（未設定なら DEFAULT_TIME_SIGNATURE='4/4'）
+   * @returns {string}
+   */
+  _readInitialTimeSignature() {
+    if (!this.timeSigSelect || !this.timeSigSelect.value) {
+      return DEFAULT_TIME_SIGNATURE;
+    }
+    return this.timeSigSelect.value;
   }
 
   /**

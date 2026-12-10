@@ -270,13 +270,14 @@ body.cn95-desktop {
 
 .cn95-beat-indicators {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .cn95-beat-box {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -288,6 +289,13 @@ body.cn95-desktop {
   border-bottom: 2px solid var(--cn95-border-light);
 }
 
+/* 消灯時もどの拍にアクセントが設定されているか一目で分かるよう文字色と下線で区別する */
+.cn95-beat-box.is-accent {
+  color: var(--cn95-accent-beat);
+  background-color: #ebe3e0;
+  text-decoration: underline;
+}
+
 .cn95-beat-box.is-active {
   background-color: var(--cn95-accent);
   color: #ffffff;
@@ -296,6 +304,7 @@ body.cn95-desktop {
 .cn95-beat-box.is-accent.is-active {
   background-color: var(--cn95-accent-beat);
   color: #ffffff;
+  text-decoration: none;
 }
 
 .cn95-bar-counter {
@@ -345,6 +354,11 @@ body.cn95-desktop {
   flex: 1 1 auto;
   min-width: 80px;
   accent-color: #000080;
+}
+
+.cn95-slider:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* 今日の練習サマリー */
@@ -416,6 +430,12 @@ body.cn95-desktop {
   gap: 3px;
 }
 
+.cn95-inline-checks label.is-disabled {
+  color: var(--cn95-border-dark);
+  text-shadow: 1px 1px 0 var(--cn95-border-light);
+  cursor: not-allowed;
+}
+
 .cn95-select {
   width: auto;
   min-width: 120px;
@@ -450,6 +470,11 @@ body.cn95-desktop {
   min-width: 34px;
   text-align: right;
   font-size: 12px;
+}
+
+.cn95-value-badge.is-disabled {
+  color: var(--cn95-border-dark);
+  text-shadow: 1px 1px 0 var(--cn95-border-light);
 }
 
 .cn95-mute-state {
