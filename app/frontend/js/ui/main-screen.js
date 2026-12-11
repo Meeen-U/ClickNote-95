@@ -39,6 +39,13 @@
  *      ロックして段階昇速との競合を防ぐ。
  *    - 毎アニメーションフレームで小節頭昇速によるBPM変化・残り小節／残り秒カウントダウン・
  *      完走自動停止（終了BPM維持＆ロック解除）をリアルタイムに画面へ同期する。
+ *
+ * 6. 消音小節（鳴らす小節→無音小節サイクル）と2箇所の状態同期・無音中インジケーター消灯:
+ *    - 方式Bに従い、再生中は小節数の数値入力欄（#mute-sound-bars / #mute-silent-bars）のみロックし、
+ *      ON/OFF チェックボックス（#mute-bars-enabled）は再生中も動的切り替え可能とする（次小節頭から開始）。
+ *    - 無音小節中（isCurrentBarMuted() === true）は視覚ガイドによるカンニングを防ぎ体内リズム練習になるよう
+ *      拍インジケーターを全拍消灯しつつ、小節カウンターは進行させ続ける。
+ *    - グループ内状態バッジ（#mute-bars-state）と最下部ステータスバー（#status-mute）の2箇所を常に同期更新する。
  */
 
 import {
@@ -53,6 +60,14 @@ import {
   isSwingApplicable,
 } from '../audio/metronome-engine.js';
 import { TapTempoEstimator } from '../audio/tap-tempo.js';
+import {
+  DEFAULT_SILENT_BARS,
+  DEFAULT_SOUND_BARS,
+  MAX_SILENT_BARS,
+  MAX_SOUND_BARS,
+  MIN_SILENT_BARS,
+  MIN_SOUND_BARS,
+} from '../audio/mute-bars.js';
 import {
   DEFAULT_TRAINER_END_BPM,
   DEFAULT_TRAINER_INTERVAL_BARS,
@@ -103,6 +118,7 @@ export class MainScreen {
     // --- ステータスバー要素 ---
     this.statusPlaybackEl = document.getElementById('status-playback');
     this.statusBpmEl = document.getElementById('status-bpm');
+    this.statusMuteEl = document.getElementById('status-mute');
 
     // --- リズム設定要素（拍子・アクセント・細分・スウィング） ---
     this.timeSigSelect = document.getElementById('select-time-sig');
@@ -123,17 +139,25 @@ export class MainScreen {
     this.trainerIntervalLabelEl = document.getElementById('trainer-interval-label');
     this.trainerIntervalInput = document.getElementById('trainer-interval');
 
+    // --- 消音小節要素 ---
+    this.muteBarsEnabledCheckbox = document.getElementById('mute-bars-enabled');
+    this.muteBarsStateEl = document.getElementById('mute-bars-state');
+    this.muteSoundBarsInput = document.getElementById('mute-sound-bars');
+    this.muteSilentBarsInput = document.getElementById('mute-silent-bars');
+
     // --- エンジン・推定器インスタンス ---
-    // HTML側の初期BPM・初期拍子・初期音量（%）・トレーナー初期設定を読み取り、音声エンジンを初期化する
+    // HTML側の初期BPM・初期拍子・初期音量（%）・トレーナー初期設定・消音小節初期設定を読み取り、音声エンジンを初期化する
     const initialBpm = this._readInitialBpm();
     const initialTimeSig = this._readInitialTimeSignature();
     const initialVolumePercent = this._readVolumePercent();
     const initialTrainerConfig = this._readInitialTrainerConfig();
+    const initialMuteBarsConfig = this._readInitialMuteBarsConfig();
     this.engine = new MetronomeEngine({
       bpm: initialTrainerConfig.enabled ? initialTrainerConfig.startBpm : initialBpm,
       timeSignature: initialTimeSig,
       volume: initialVolumePercent / 100,
       tempoTrainer: initialTrainerConfig,
+      muteBars: initialMuteBarsConfig,
     });
     // タップテンポ推定器（直近間隔の移動平均からBPMを算出・3.5秒以上空くと自動リセット）
     this.tapTempo = new TapTempoEstimator();
@@ -146,6 +170,7 @@ export class MainScreen {
     // アニメーションフレームでの不要なDOM書き換えを抑止するための前回値キャッシュ
     this._lastRenderedBpm = null;
     this._lastTrainerStatusKey = '';
+    this._lastMuteStatusKey = '';
   }
 
   // --- 初期化・イベント登録 ---
@@ -165,6 +190,7 @@ export class MainScreen {
     this._syncBpmDisplays();
     this._syncRhythmControls();
     this._syncTrainerControls();
+    this._syncMuteBarsControls();
     this._syncPlaybackLocks();
     this._renderPlayButton();
     this._renderVolume(Math.round(this.engine.getVolume() * 100));
@@ -184,6 +210,7 @@ export class MainScreen {
     this._bindBpmControlEvents();
     this._bindRhythmSettingEvents();
     this._bindTrainerEvents();
+    this._bindMuteBarsEvents();
     this._bindVolumeEvents();
     this._bindShortcutEvents();
   }
@@ -356,6 +383,32 @@ export class MainScreen {
   }
 
   /**
+   * 消音小節設定UI（ON/OFF チェックボックス・鳴らす小節数・無音小節数）のイベントを登録する
+   */
+  _bindMuteBarsEvents() {
+    // ON/OFF チェックボックス（方式Bに従い停止中・再生中とも動的切り替えを受け付ける）
+    if (this.muteBarsEnabledCheckbox) {
+      this.muteBarsEnabledCheckbox.addEventListener('change', () => {
+        this.engine.setMuteBarsEnabled(this.muteBarsEnabledCheckbox.checked);
+        this._renderMuteBarsStatus();
+
+        // 再生中（特に無音小節の途中で ON → OFF に戻した際など）に次の拍を待たず即座に拍インジケーターを復帰させる
+        if (this.engine.isPlaying) {
+          this.updateBeatIndicator(this.engine.currentBeat, this.engine.currentBar);
+        }
+      });
+    }
+
+    // 鳴らす小節数・無音小節数の数値入力欄：入力途中は書き換えず確定時に正規化して反映する
+    this._bindDeferredNumberCommit(this.muteSoundBarsInput, () => {
+      this._commitMuteBarsInputs();
+    });
+    this._bindDeferredNumberCommit(this.muteSilentBarsInput, () => {
+      this._commitMuteBarsInputs();
+    });
+  }
+
+  /**
    * 数値入力欄に対して確定イベント（change / blur / Enterキー）を一括登録するヘルパー
    *
    * @param {HTMLInputElement|null} inputEl
@@ -411,7 +464,7 @@ export class MainScreen {
       return;
     }
 
-    // 再生中の場合は音声と描画ループを止め、拍インジケーター・小節数・トレーナー待機表示・操作ロックを戻す
+    // 再生中の場合は音声と描画ループを止め、拍インジケーター・小節数・トレーナー／消音小節待機表示・操作ロックを戻す
     if (this.engine.isPlaying) {
       this.engine.stop();
       this._stopVisualSyncLoop();
@@ -419,13 +472,15 @@ export class MainScreen {
       this._renderPlayButton();
       this._syncBpmDisplays();
       this._syncTrainerControls();
+      this._syncMuteBarsControls();
       this._syncPlaybackLocks();
       return;
     }
 
-    // 再生開始前に未確定のBPM入力およびテンポトレーナー設定入力があればすべて確定させてから開始する
+    // 再生開始前に未確定のBPM入力・テンポトレーナー設定入力・消音小節設定入力があればすべて確定させてから開始する
     this._commitBpmInput();
     this._commitAllTrainerInputs();
+    this._commitMuteBarsInputs();
 
     // 停止中の場合は AudioContext の起動を待ってから描画同期ループとUI表示を開始する
     this._isTransitioning = true;
@@ -436,6 +491,7 @@ export class MainScreen {
       this._renderPlayButton();
       this._syncBpmDisplays();
       this._syncTrainerControls();
+      this._syncMuteBarsControls();
       this._syncPlaybackLocks();
 
       if (this.engine.isPlaying) {
@@ -449,17 +505,22 @@ export class MainScreen {
 
   /**
    * 拍インジケーターの点灯状態と小節カウンターの表示を更新する。
-   * activeBeat に null を渡すと全拍を消灯状態にする（停止時用）。
+   * activeBeat に null を渡した場合、または消音小節の無音期間中（isCurrentBarMuted() === true）は
+   * 全拍を消灯状態にする（無音期間中も小節カウンターは進行表示し続ける）。
    *
    * @param {number|null} activeBeat 現在点灯させる拍番号（1始まり）、消灯時は null
    * @param {number} bar 表示する小節番号（1始まり）
    */
   updateBeatIndicator(activeBeat, bar) {
+    const effectiveBeat = (activeBeat !== null && !this.engine.isCurrentBarMuted())
+      ? activeBeat
+      : null;
+
     for (const box of this.beatBoxEls) {
       const beatNumber = Number(box.dataset.beat);
       // アクセント拍には is-accent を付与し、点灯時に赤色（--cn95-accent-beat）で区別する
       const isAccent = this.engine.isAccentBeat(beatNumber);
-      const isActive = activeBeat !== null && beatNumber === activeBeat;
+      const isActive = effectiveBeat !== null && beatNumber === effectiveBeat;
 
       box.classList.toggle('is-accent', isAccent);
       box.classList.toggle('is-active', isActive);
@@ -495,12 +556,8 @@ export class MainScreen {
    * トレーナーのカウントダウン表示・完走自動停止を画面へリアルタイム反映する
    */
   _onAnimationFrame() {
-    if (!this.engine.isPlaying) {
-      this._rafId = null;
-      return;
-    }
-
-    // 発音時刻に到達した拍イベントおよび小節頭BPM変更を取り出す（完走到達時は内部で自動停止も発火する）
+    // 発音時刻に到達した拍イベントおよび小節頭BPM変更を取り出す。
+    // （setInterval 側が先に完走自動停止を完了していた場合も安全に [] が返り、直下の終了同期処理へ進む）
     const dueBeats = this.engine.consumeDueBeats();
 
     // 1. テンポトレーナーが最終段階を鳴らし切って完走自動停止した場合の終了同期処理
@@ -510,6 +567,7 @@ export class MainScreen {
       this._renderPlayButton();
       this._syncBpmDisplays();
       this._syncTrainerControls();
+      this._syncMuteBarsControls();
       this._syncPlaybackLocks();
       return;
     }
@@ -519,10 +577,11 @@ export class MainScreen {
       this._syncBpmDisplays();
     }
 
-    // 3. 残り小節・残り秒カウントダウンを含むトレーナー状態バッジを最新化する（変化時のみDOM更新）
+    // 3. 残り小節・残り秒カウントダウンを含むトレーナー状態バッジ、および消音小節の2箇所の状態表示を最新化する
     this._renderTrainerStatus();
+    this._renderMuteBarsStatus();
 
-    // 4. 到達した最新の拍・小節番号を拍インジケーターへ反映する
+    // 4. 到達した最新の拍・小節番号を拍インジケーターへ反映する（無音小節中は内部で全拍消灯される）
     if (dueBeats.length > 0) {
       const latest = dueBeats[dueBeats.length - 1];
       this.updateBeatIndicator(latest.beat, latest.bar);
@@ -1201,7 +1260,30 @@ export class MainScreen {
       }
     }
 
-    // 2. 手動BPM操作コントロール群（トレーナーONで再生中のみロック）
+    // 2. 消音小節の数値設定コントロール群（再生中は小節数入力のみロックし、#mute-bars-enabled は再生中も切替可とする）
+    if (this.muteBarsEnabledCheckbox) {
+      this.muteBarsEnabledCheckbox.disabled = false;
+      const muteCheckLabel = this.muteBarsEnabledCheckbox.closest('label');
+      if (muteCheckLabel) {
+        muteCheckLabel.classList.remove('is-disabled');
+      }
+    }
+
+    const muteNumberInputs = [
+      this.muteSoundBarsInput,
+      this.muteSilentBarsInput,
+    ];
+    for (const inputEl of muteNumberInputs) {
+      if (inputEl) {
+        inputEl.disabled = isPlaying;
+        const parentLabel = inputEl.closest('label');
+        if (parentLabel) {
+          parentLabel.classList.toggle('is-disabled', isPlaying);
+        }
+      }
+    }
+
+    // 3. 手動BPM操作コントロール群（トレーナーONで再生中のみロック）
     const manualBpmControls = [
       this.bpmInput,
       this.bpmMinusBtn,
@@ -1262,6 +1344,102 @@ export class MainScreen {
       intervalUnit,
       intervalBars,
       intervalSeconds,
+    };
+  }
+
+  // --- 消音小節（Mute Bars）設定同期・入力確定・2箇所ステータス描画 ---
+
+  /**
+   * 消音小節の小節数入力欄（鳴らす小節数・無音小節数）の入力値を確定して正規化し、UIと待機表示へ書き戻す
+   */
+  _commitMuteBarsInputs() {
+    if (this.engine.isPlaying) {
+      this._syncMuteBarsControls();
+      return;
+    }
+
+    const partial = {};
+    if (this.muteSoundBarsInput) {
+      partial.soundBars = this.muteSoundBarsInput.value.trim();
+    }
+    if (this.muteSilentBarsInput) {
+      partial.silentBars = this.muteSilentBarsInput.value.trim();
+    }
+
+    this.engine.configureMuteBars(partial);
+    this._syncMuteBarsControls();
+  }
+
+  /**
+   * 消音小節のチェックボックス・数値入力欄・2箇所の状態表示（グループ内バッジ＆下部ステータスバー）を同期する
+   */
+  _syncMuteBarsControls() {
+    const config = this.engine.getMuteBarsConfig();
+
+    if (this.muteBarsEnabledCheckbox) {
+      this.muteBarsEnabledCheckbox.checked = config.enabled;
+    }
+    if (this.muteSoundBarsInput) {
+      this.muteSoundBarsInput.min = String(MIN_SOUND_BARS);
+      this.muteSoundBarsInput.max = String(MAX_SOUND_BARS);
+      this.muteSoundBarsInput.value = String(config.soundBars);
+    }
+    if (this.muteSilentBarsInput) {
+      this.muteSilentBarsInput.min = String(MIN_SILENT_BARS);
+      this.muteSilentBarsInput.max = String(MAX_SILENT_BARS);
+      this.muteSilentBarsInput.value = String(config.silentBars);
+    }
+
+    this._renderMuteBarsStatus();
+  }
+
+  /**
+   * 消音小節のグループ内状態バッジ（#mute-bars-state）と最下部ステータスバー（#status-mute）の2箇所を更新する。
+   * 毎フレーム呼び出し時のDOM書き換え負荷を抑えるため、状態または表示文字列が変化したときのみ更新する。
+   */
+  _renderMuteBarsStatus() {
+    const status = this.engine.getMuteBarsStatus();
+    const statusKey = `${status.state}|${status.groupLabel}|${status.statusBarLabel}`;
+    if (statusKey === this._lastMuteStatusKey) {
+      return;
+    }
+    this._lastMuteStatusKey = statusKey;
+
+    if (this.muteBarsStateEl) {
+      this.muteBarsStateEl.textContent = status.groupLabel;
+      this.muteBarsStateEl.classList.toggle('is-standby', status.state === 'standby');
+      this.muteBarsStateEl.classList.toggle('is-pending', status.state === 'pending');
+      this.muteBarsStateEl.classList.toggle('is-sound', status.state === 'sound');
+      this.muteBarsStateEl.classList.toggle('is-silent', status.state === 'silent');
+    }
+
+    if (this.statusMuteEl) {
+      this.statusMuteEl.textContent = status.statusBarLabel;
+      this.statusMuteEl.classList.toggle('is-pending', status.state === 'pending');
+      this.statusMuteEl.classList.toggle('is-sound', status.state === 'sound');
+      this.statusMuteEl.classList.toggle('is-silent', status.state === 'silent');
+    }
+  }
+
+  /**
+   * 初期化時にHTML上の消音小節設定要素から初期設定オブジェクトを読み取る。
+   * 要素が存在しないテスト環境等でもデフォルト値へ安全にフォールバックする。
+   *
+   * @returns {{ enabled: boolean, soundBars: number|string, silentBars: number|string }}
+   */
+  _readInitialMuteBarsConfig() {
+    const enabled = Boolean(this.muteBarsEnabledCheckbox?.checked);
+    const soundBars = this.muteSoundBarsInput?.value !== undefined && this.muteSoundBarsInput.value !== ''
+      ? this.muteSoundBarsInput.value
+      : DEFAULT_SOUND_BARS;
+    const silentBars = this.muteSilentBarsInput?.value !== undefined && this.muteSilentBarsInput.value !== ''
+      ? this.muteSilentBarsInput.value
+      : DEFAULT_SILENT_BARS;
+
+    return {
+      enabled,
+      soundBars,
+      silentBars,
     };
   }
 

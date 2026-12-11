@@ -539,6 +539,28 @@ body.cn95-desktop {
   font-weight: 700;
 }
 
+.cn95-mute-state.is-standby {
+  color: #000080;
+}
+
+.cn95-mute-state.is-pending {
+  background-color: #fff4d6;
+  color: #663c00;
+  font-weight: 700;
+}
+
+.cn95-mute-state.is-sound {
+  background-color: #e3f5e8;
+  color: #005a1e;
+  font-weight: 700;
+}
+
+.cn95-mute-state.is-silent {
+  background-color: #fce8e8;
+  color: #7a1c1c;
+  font-weight: 700;
+}
+
 /* メイン下段バー */
 .cn95-main-footer {
   margin-top: 12px;
@@ -583,6 +605,21 @@ body.cn95-desktop {
   padding: 2px 8px;
   font-size: 12px;
   background-color: var(--cn95-surface);
+}
+
+.cn95-status-cell.is-pending {
+  color: #663c00;
+  font-weight: 700;
+}
+
+.cn95-status-cell.is-sound {
+  color: #005a1e;
+  font-weight: 700;
+}
+
+.cn95-status-cell.is-silent {
+  color: #7a1c1c;
+  font-weight: 700;
 }
 
 /* タスクバー */
