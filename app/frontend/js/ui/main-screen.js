@@ -31,6 +31,14 @@
  *      細分の正規化（6/8・7/8で4分不可→8分へ自動切替）を反映したうえで、
  *      拍インジケーターとアクセントチェックボックスを新しい拍数で動的に再生成する。
  *    - 細分変更時は `isSwingApplicable` に応じてスウィングスライダーの有効／無効を切り替える。
+ *
+ * 5. テンポトレーナー（段階的昇速・完走自動停止）と再生中ロック（方式B）:
+ *    - トレーナー設定の数値入力欄（開始BPM・終了BPM・上げ幅・間隔）も入力途中は書き換えず、
+ *      確定時（change / blur / Enter / 単位切替時 / 再生開始時）に正規化して昇速制約（開始 < 終了）を保つ。
+ *    - 再生中はトレーナー設定変更をロックし、さらにトレーナーONで再生中は手動BPM操作・ショートカットも
+ *      ロックして段階昇速との競合を防ぐ。
+ *    - 毎アニメーションフレームで小節頭昇速によるBPM変化・残り小節／残り秒カウントダウン・
+ *      完走自動停止（終了BPM維持＆ロック解除）をリアルタイムに画面へ同期する。
  */
 
 import {
@@ -45,6 +53,19 @@ import {
   isSwingApplicable,
 } from '../audio/metronome-engine.js';
 import { TapTempoEstimator } from '../audio/tap-tempo.js';
+import {
+  DEFAULT_TRAINER_END_BPM,
+  DEFAULT_TRAINER_INTERVAL_BARS,
+  DEFAULT_TRAINER_INTERVAL_SECONDS,
+  DEFAULT_TRAINER_INTERVAL_UNIT,
+  DEFAULT_TRAINER_START_BPM,
+  DEFAULT_TRAINER_STEP_BPM,
+  MAX_TRAINER_INTERVAL_BARS,
+  MAX_TRAINER_INTERVAL_SECONDS,
+  MIN_TRAINER_INTERVAL_BARS,
+  MIN_TRAINER_INTERVAL_SECONDS,
+  TRAINER_INTERVAL_UNITS,
+} from '../audio/tempo-trainer.js';
 
 // BPM −／＋ ボタンおよび上下キー（ArrowUp / ArrowDown）1回あたりの増減幅
 const BPM_STEP = 1;
@@ -53,6 +74,9 @@ const BPM_STEP = 1;
 const DEFAULT_VOLUME_PERCENT = 80;
 const MIN_VOLUME_PERCENT = 0;
 const MAX_VOLUME_PERCENT = 100;
+
+// テンポトレーナーON再生中に手動BPM操作をロックする際のツールチップ説明文
+const TRAINER_BPM_LOCK_REASON = 'テンポトレーナー再生中は手動BPM変更できません';
 
 export class MainScreen {
   constructor() {
@@ -87,15 +111,29 @@ export class MainScreen {
     this.swingSlider = document.getElementById('swing-slider');
     this.swingValueEl = document.getElementById('swing-value');
 
+    // --- テンポトレーナー要素 ---
+    this.trainerEnabledCheckbox = document.getElementById('trainer-enabled');
+    this.trainerStateEl = document.getElementById('trainer-state');
+    this.trainerIntervalUnitRadios = Array.from(
+      document.querySelectorAll('input[name="trainer-interval-unit"]')
+    );
+    this.trainerStartBpmInput = document.getElementById('trainer-start-bpm');
+    this.trainerEndBpmInput = document.getElementById('trainer-end-bpm');
+    this.trainerStepBpmInput = document.getElementById('trainer-step-bpm');
+    this.trainerIntervalLabelEl = document.getElementById('trainer-interval-label');
+    this.trainerIntervalInput = document.getElementById('trainer-interval');
+
     // --- エンジン・推定器インスタンス ---
-    // HTML側の初期BPM・初期拍子・初期音量（%）を読み取り、音声エンジンを初期化する
+    // HTML側の初期BPM・初期拍子・初期音量（%）・トレーナー初期設定を読み取り、音声エンジンを初期化する
     const initialBpm = this._readInitialBpm();
     const initialTimeSig = this._readInitialTimeSignature();
     const initialVolumePercent = this._readVolumePercent();
+    const initialTrainerConfig = this._readInitialTrainerConfig();
     this.engine = new MetronomeEngine({
-      bpm: initialBpm,
+      bpm: initialTrainerConfig.enabled ? initialTrainerConfig.startBpm : initialBpm,
       timeSignature: initialTimeSig,
       volume: initialVolumePercent / 100,
+      tempoTrainer: initialTrainerConfig,
     });
     // タップテンポ推定器（直近間隔の移動平均からBPMを算出・3.5秒以上空くと自動リセット）
     this.tapTempo = new TapTempoEstimator();
@@ -105,6 +143,9 @@ export class MainScreen {
     this._isTransitioning = false;
     // 拍インジケーターを音声時刻と同期描画するための requestAnimationFrame ID
     this._rafId = null;
+    // アニメーションフレームでの不要なDOM書き換えを抑止するための前回値キャッシュ
+    this._lastRenderedBpm = null;
+    this._lastTrainerStatusKey = '';
   }
 
   // --- 初期化・イベント登録 ---
@@ -123,6 +164,8 @@ export class MainScreen {
   render() {
     this._syncBpmDisplays();
     this._syncRhythmControls();
+    this._syncTrainerControls();
+    this._syncPlaybackLocks();
     this._renderPlayButton();
     this._renderVolume(Math.round(this.engine.getVolume() * 100));
 
@@ -140,6 +183,7 @@ export class MainScreen {
     this._bindTransportEvents();
     this._bindBpmControlEvents();
     this._bindRhythmSettingEvents();
+    this._bindTrainerEvents();
     this._bindVolumeEvents();
     this._bindShortcutEvents();
   }
@@ -253,6 +297,89 @@ export class MainScreen {
   }
 
   /**
+   * テンポトレーナー設定UI（ON/OFF・単位ラジオ・4つの数値入力欄）のイベントを登録する
+   */
+  _bindTrainerEvents() {
+    // ON/OFF チェックボックスの切り替え（停止中のみ有効）
+    if (this.trainerEnabledCheckbox) {
+      this.trainerEnabledCheckbox.addEventListener('change', () => {
+        if (this.engine.isPlaying) {
+          this.trainerEnabledCheckbox.checked = this.engine.isTempoTrainerEnabled();
+          return;
+        }
+
+        const nextEnabled = this.trainerEnabledCheckbox.checked;
+        this.engine.setTempoTrainerEnabled(nextEnabled);
+
+        // OFF → ON 切り替え時はメインBPM表示も開始BPMに揃え、開始テンポが一目で分かるようにする
+        if (nextEnabled) {
+          const trainerCfg = this.engine.getTempoTrainerConfig();
+          this.setBpm(trainerCfg.startBpm);
+        }
+
+        this._syncTrainerControls();
+        this._syncPlaybackLocks();
+      });
+    }
+
+    // 昇速間隔の単位ラジオボタン（小節 ⇄ 秒）の切り替え
+    for (const radio of this.trainerIntervalUnitRadios) {
+      radio.addEventListener('change', () => {
+        if (!radio.checked) {
+          return;
+        }
+        if (this.engine.isPlaying) {
+          this._syncTrainerControls();
+          return;
+        }
+
+        // 単位を切り替える前に、現在の間隔入力欄に未確定の値があれば切替前の単位側へ確定保存しておく
+        this._commitTrainerIntervalInput();
+        this.engine.configureTempoTrainer({ intervalUnit: radio.value });
+        this._syncTrainerControls();
+      });
+    }
+
+    // 4つの数値入力欄：入力途中は書き換えず、確定時（change / blur / Enter）に正規化して反映する
+    this._bindDeferredNumberCommit(this.trainerStartBpmInput, () => {
+      this._commitTrainerStartEndBpm('startBpm');
+    });
+    this._bindDeferredNumberCommit(this.trainerEndBpmInput, () => {
+      this._commitTrainerStartEndBpm('endBpm');
+    });
+    this._bindDeferredNumberCommit(this.trainerStepBpmInput, () => {
+      this._commitTrainerStepBpm();
+    });
+    this._bindDeferredNumberCommit(this.trainerIntervalInput, () => {
+      this._commitTrainerIntervalInput();
+    });
+  }
+
+  /**
+   * 数値入力欄に対して確定イベント（change / blur / Enterキー）を一括登録するヘルパー
+   *
+   * @param {HTMLInputElement|null} inputEl
+   * @param {() => void} commitFn
+   */
+  _bindDeferredNumberCommit(inputEl, commitFn) {
+    if (!inputEl) {
+      return;
+    }
+    inputEl.addEventListener('change', () => {
+      commitFn();
+    });
+    inputEl.addEventListener('blur', () => {
+      commitFn();
+    });
+    inputEl.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        commitFn();
+        inputEl.blur();
+      }
+    });
+  }
+
+  /**
    * クリック音量スライダーのイベントを登録する
    */
   _bindVolumeEvents() {
@@ -284,18 +411,21 @@ export class MainScreen {
       return;
     }
 
-    // 再生中の場合は音声と描画ループを止め、拍インジケーターと小節数を初期状態へ戻す
+    // 再生中の場合は音声と描画ループを止め、拍インジケーター・小節数・トレーナー待機表示・操作ロックを戻す
     if (this.engine.isPlaying) {
       this.engine.stop();
       this._stopVisualSyncLoop();
       this.updateBeatIndicator(null, 1);
       this._renderPlayButton();
-      this._renderStatusBar();
+      this._syncBpmDisplays();
+      this._syncTrainerControls();
+      this._syncPlaybackLocks();
       return;
     }
 
-    // 再生開始前に未確定のBPM入力があれば確定させてから開始する
+    // 再生開始前に未確定のBPM入力およびテンポトレーナー設定入力があればすべて確定させてから開始する
     this._commitBpmInput();
+    this._commitAllTrainerInputs();
 
     // 停止中の場合は AudioContext の起動を待ってから描画同期ループとUI表示を開始する
     this._isTransitioning = true;
@@ -304,7 +434,9 @@ export class MainScreen {
     } finally {
       this._isTransitioning = false;
       this._renderPlayButton();
-      this._renderStatusBar();
+      this._syncBpmDisplays();
+      this._syncTrainerControls();
+      this._syncPlaybackLocks();
 
       if (this.engine.isPlaying) {
         this._startVisualSyncLoop();
@@ -359,8 +491,8 @@ export class MainScreen {
   }
 
   /**
-   * 毎描画フレームで呼ばれ、発音時刻（AudioContext.currentTime）に達した拍があれば
-   * 最新の拍・小節番号を画面のインジケーターへ反映する
+   * 毎描画フレームで呼ばれ、発音時刻（AudioContext.currentTime）に達した拍・小節頭昇速・
+   * トレーナーのカウントダウン表示・完走自動停止を画面へリアルタイム反映する
    */
   _onAnimationFrame() {
     if (!this.engine.isPlaying) {
@@ -368,8 +500,29 @@ export class MainScreen {
       return;
     }
 
-    // 発音時刻に到達した拍イベントを取り出し、複数溜まっていた場合は最新の拍を表示する
+    // 発音時刻に到達した拍イベントおよび小節頭BPM変更を取り出す（完走到達時は内部で自動停止も発火する）
     const dueBeats = this.engine.consumeDueBeats();
+
+    // 1. テンポトレーナーが最終段階を鳴らし切って完走自動停止した場合の終了同期処理
+    if (!this.engine.isPlaying) {
+      this._rafId = null;
+      this.updateBeatIndicator(null, 1);
+      this._renderPlayButton();
+      this._syncBpmDisplays();
+      this._syncTrainerControls();
+      this._syncPlaybackLocks();
+      return;
+    }
+
+    // 2. 小節頭での自動昇速によりエンジンの現在BPMが変化していたらメインBPM表示一式を即時同期する
+    if (this.engine.getBpm() !== this._lastRenderedBpm) {
+      this._syncBpmDisplays();
+    }
+
+    // 3. 残り小節・残り秒カウントダウンを含むトレーナー状態バッジを最新化する（変化時のみDOM更新）
+    this._renderTrainerStatus();
+
+    // 4. 到達した最新の拍・小節番号を拍インジケーターへ反映する
     if (dueBeats.length > 0) {
       const latest = dueBeats[dueBeats.length - 1];
       this.updateBeatIndicator(latest.beat, latest.bar);
@@ -497,10 +650,16 @@ export class MainScreen {
       return;
     }
 
+    // テンポトレーナーONで再生中は段階昇速と競合しないよう手動BPM増減・タップテンポのショートカットをロックする
+    const isTrainerPlaybackLocked = this.engine.isPlaying && this.engine.isTempoTrainerEnabled();
+
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       // クリック音量スライダー（#click-volume）など BPM 以外の range スライダー操作時は、
       // 上下キーをブラウザ標準のスライダー増減に譲り、BPM変更で横取りしない
       if (this._isOtherRangeSlider(event.target)) {
+        return;
+      }
+      if (isTrainerPlaybackLocked) {
         return;
       }
 
@@ -512,6 +671,9 @@ export class MainScreen {
     }
 
     if (event.key === 't' || event.key === 'T') {
+      if (isTrainerPlaybackLocked) {
+        return;
+      }
       event.preventDefault();
       if (!event.repeat) {
         this.onTapTempo();
@@ -587,6 +749,7 @@ export class MainScreen {
    * BPM関連のUI表示（直接入力欄・スライダー・ステータスバー）をエンジンの現在値に同期する
    */
   _syncBpmDisplays() {
+    this._lastRenderedBpm = this.engine.getBpm();
     this._renderBpmInput();
     this._renderBpmSlider();
     this._renderStatusBar();
@@ -819,6 +982,287 @@ export class MainScreen {
       this.swingValueEl.textContent = `${swingPercent}%`;
       this.swingValueEl.classList.toggle('is-disabled', !applicable);
     }
+  }
+
+  // --- テンポトレーナー設定同期・入力確定・再生中ロック制御 ---
+
+  /**
+   * 開始BPMまたは終了BPMの入力値を確定し、昇速制約（startBpm < endBpm）の押し出し補正を含めてUIへ書き戻す。
+   * トレーナーがON（停止中）で開始BPMが変化した場合は、メインBPM表示も新しい開始BPMへ同期する。
+   *
+   * @param {'startBpm'|'endBpm'} priorityField ユーザーが編集を確定した側のフィールド名
+   */
+  _commitTrainerStartEndBpm(priorityField) {
+    if (this.engine.isPlaying) {
+      this._syncTrainerControls();
+      return;
+    }
+
+    const prevConfig = this.engine.getTempoTrainerConfig();
+    const partial = {};
+    if (priorityField === 'startBpm' && this.trainerStartBpmInput) {
+      partial.startBpm = this.trainerStartBpmInput.value.trim();
+    } else if (priorityField === 'endBpm' && this.trainerEndBpmInput) {
+      partial.endBpm = this.trainerEndBpmInput.value.trim();
+    }
+
+    const nextConfig = this.engine.configureTempoTrainer(partial, { priorityField });
+
+    if (nextConfig.enabled && nextConfig.startBpm !== prevConfig.startBpm) {
+      this.setBpm(nextConfig.startBpm);
+    }
+
+    this._syncTrainerControls();
+  }
+
+  /**
+   * 上げ幅（stepBpm）の入力値を確定して正規化し、UIへ書き戻す
+   */
+  _commitTrainerStepBpm() {
+    if (this.engine.isPlaying || !this.trainerStepBpmInput) {
+      this._syncTrainerControls();
+      return;
+    }
+
+    this.engine.configureTempoTrainer({
+      stepBpm: this.trainerStepBpmInput.value.trim(),
+    });
+    this._syncTrainerControls();
+  }
+
+  /**
+   * 間隔（小節または秒）の入力値を現在選択されている単位側へ確定して正規化し、UIへ書き戻す
+   */
+  _commitTrainerIntervalInput() {
+    if (this.engine.isPlaying || !this.trainerIntervalInput) {
+      this._syncTrainerControls();
+      return;
+    }
+
+    const currentConfig = this.engine.getTempoTrainerConfig();
+    const rawValue = this.trainerIntervalInput.value.trim();
+    const partial = currentConfig.intervalUnit === TRAINER_INTERVAL_UNITS.SECONDS
+      ? { intervalSeconds: rawValue }
+      : { intervalBars: rawValue };
+
+    this.engine.configureTempoTrainer(partial);
+    this._syncTrainerControls();
+  }
+
+  /**
+   * 再生開始前などにテンポトレーナーの4つの数値入力欄の未確定値をすべて正規化・確定させる
+   */
+  _commitAllTrainerInputs() {
+    if (this.engine.isPlaying) {
+      return;
+    }
+
+    const prevConfig = this.engine.getTempoTrainerConfig();
+    const partial = {};
+
+    if (this.trainerStartBpmInput) {
+      partial.startBpm = this.trainerStartBpmInput.value.trim();
+    }
+    if (this.trainerEndBpmInput) {
+      partial.endBpm = this.trainerEndBpmInput.value.trim();
+    }
+    if (this.trainerStepBpmInput) {
+      partial.stepBpm = this.trainerStepBpmInput.value.trim();
+    }
+    if (this.trainerIntervalInput) {
+      const rawInterval = this.trainerIntervalInput.value.trim();
+      if (prevConfig.intervalUnit === TRAINER_INTERVAL_UNITS.SECONDS) {
+        partial.intervalSeconds = rawInterval;
+      } else {
+        partial.intervalBars = rawInterval;
+      }
+    }
+
+    // 終了BPMのみが変更されていた場合は終了BPM側を優先して昇速制約を補正する
+    const endChanged = this.trainerEndBpmInput
+      && String(prevConfig.endBpm) !== this.trainerEndBpmInput.value.trim();
+    const startChanged = this.trainerStartBpmInput
+      && String(prevConfig.startBpm) !== this.trainerStartBpmInput.value.trim();
+    const priorityField = (endChanged && !startChanged) ? 'endBpm' : 'startBpm';
+
+    const nextConfig = this.engine.configureTempoTrainer(partial, { priorityField });
+    if (nextConfig.enabled && nextConfig.startBpm !== prevConfig.startBpm) {
+      this.setBpm(nextConfig.startBpm);
+    }
+
+    this._syncTrainerControls();
+  }
+
+  /**
+   * テンポトレーナーの全設定入力欄・単位ラベル・状態表示バッジをエンジンの最新設定に同期する
+   */
+  _syncTrainerControls() {
+    const config = this.engine.getTempoTrainerConfig();
+    const isSeconds = config.intervalUnit === TRAINER_INTERVAL_UNITS.SECONDS;
+
+    if (this.trainerEnabledCheckbox) {
+      this.trainerEnabledCheckbox.checked = config.enabled;
+    }
+
+    for (const radio of this.trainerIntervalUnitRadios) {
+      radio.checked = radio.value === config.intervalUnit;
+    }
+
+    if (this.trainerStartBpmInput) {
+      this.trainerStartBpmInput.value = String(config.startBpm);
+    }
+    if (this.trainerEndBpmInput) {
+      this.trainerEndBpmInput.value = String(config.endBpm);
+    }
+    if (this.trainerStepBpmInput) {
+      this.trainerStepBpmInput.value = String(config.stepBpm);
+    }
+
+    if (this.trainerIntervalLabelEl) {
+      this.trainerIntervalLabelEl.textContent = isSeconds ? '間隔(秒)' : '間隔(小節)';
+    }
+    if (this.trainerIntervalInput) {
+      this.trainerIntervalInput.min = String(
+        isSeconds ? MIN_TRAINER_INTERVAL_SECONDS : MIN_TRAINER_INTERVAL_BARS
+      );
+      this.trainerIntervalInput.max = String(
+        isSeconds ? MAX_TRAINER_INTERVAL_SECONDS : MAX_TRAINER_INTERVAL_BARS
+      );
+      this.trainerIntervalInput.value = String(
+        isSeconds ? config.intervalSeconds : config.intervalBars
+      );
+    }
+
+    this._renderTrainerStatus();
+  }
+
+  /**
+   * テンポトレーナーの状態バッジ（#trainer-state）の文言と状態別スタイルクラスを更新する。
+   * 毎フレーム呼び出し時のDOM書き換え負荷を抑えるため、状態または表示文字列が変化したときのみ更新する。
+   */
+  _renderTrainerStatus() {
+    if (!this.trainerStateEl) {
+      return;
+    }
+
+    const status = this.engine.getTempoTrainerStatus();
+    const statusKey = `${status.state}|${status.label}`;
+    if (statusKey === this._lastTrainerStatusKey) {
+      return;
+    }
+    this._lastTrainerStatusKey = statusKey;
+
+    this.trainerStateEl.textContent = status.label;
+    this.trainerStateEl.classList.toggle('is-standby', status.state === 'standby');
+    this.trainerStateEl.classList.toggle('is-running', status.state === 'running');
+    this.trainerStateEl.classList.toggle('is-final', status.state === 'final');
+    this.trainerStateEl.classList.toggle('is-completed', status.state === 'completed');
+  }
+
+  /**
+   * 再生状態およびトレーナー有効状態に応じた操作ロック（方式B）を一括反映する。
+   * - 再生中は常にテンポトレーナー設定変更をロックする。
+   * - トレーナーONで再生中は手動BPM操作（入力欄・−／＋・スライダー・タップテンポ）もロックする。
+   */
+  _syncPlaybackLocks() {
+    const isPlaying = this.engine.isPlaying;
+    const isTrainerPlaying = isPlaying && this.engine.isTempoTrainerEnabled();
+
+    // 1. テンポトレーナー設定コントロール群（再生中はすべて変更不可）
+    if (this.trainerEnabledCheckbox) {
+      this.trainerEnabledCheckbox.disabled = isPlaying;
+      const checkLabel = this.trainerEnabledCheckbox.closest('label');
+      if (checkLabel) {
+        checkLabel.classList.toggle('is-disabled', isPlaying);
+      }
+    }
+
+    for (const radio of this.trainerIntervalUnitRadios) {
+      radio.disabled = isPlaying;
+      const radioLabel = radio.closest('label');
+      if (radioLabel) {
+        radioLabel.classList.toggle('is-disabled', isPlaying);
+      }
+    }
+
+    const trainerInputs = [
+      this.trainerStartBpmInput,
+      this.trainerEndBpmInput,
+      this.trainerStepBpmInput,
+      this.trainerIntervalInput,
+    ];
+    for (const inputEl of trainerInputs) {
+      if (inputEl) {
+        inputEl.disabled = isPlaying;
+        const parentLabel = inputEl.closest('label');
+        if (parentLabel) {
+          parentLabel.classList.toggle('is-disabled', isPlaying);
+        }
+      }
+    }
+
+    // 2. 手動BPM操作コントロール群（トレーナーONで再生中のみロック）
+    const manualBpmControls = [
+      this.bpmInput,
+      this.bpmMinusBtn,
+      this.bpmPlusBtn,
+      this.bpmSlider,
+      this.tapTempoBtn,
+    ];
+    for (const ctrl of manualBpmControls) {
+      if (ctrl) {
+        ctrl.disabled = isTrainerPlaying;
+        if (isTrainerPlaying) {
+          ctrl.dataset.prevTitle = ctrl.dataset.prevTitle ?? (ctrl.title || '');
+          ctrl.title = TRAINER_BPM_LOCK_REASON;
+        } else if (ctrl.dataset.prevTitle !== undefined) {
+          ctrl.title = ctrl.dataset.prevTitle;
+          delete ctrl.dataset.prevTitle;
+        }
+      }
+    }
+  }
+
+  /**
+   * 初期化時にHTML上のテンポトレーナー設定要素から初期設定オブジェクトを読み取る。
+   * 要素が存在しないテスト環境等でもデフォルト値へ安全にフォールバックする。
+   *
+   * @returns {object}
+   */
+  _readInitialTrainerConfig() {
+    const enabled = Boolean(this.trainerEnabledCheckbox?.checked);
+    const checkedUnitRadio = this.trainerIntervalUnitRadios.find((r) => r.checked);
+    const intervalUnit = checkedUnitRadio?.value === TRAINER_INTERVAL_UNITS.SECONDS
+      ? TRAINER_INTERVAL_UNITS.SECONDS
+      : DEFAULT_TRAINER_INTERVAL_UNIT;
+
+    const startBpm = this.trainerStartBpmInput?.value !== undefined && this.trainerStartBpmInput.value !== ''
+      ? this.trainerStartBpmInput.value
+      : DEFAULT_TRAINER_START_BPM;
+    const endBpm = this.trainerEndBpmInput?.value !== undefined && this.trainerEndBpmInput.value !== ''
+      ? this.trainerEndBpmInput.value
+      : DEFAULT_TRAINER_END_BPM;
+    const stepBpm = this.trainerStepBpmInput?.value !== undefined && this.trainerStepBpmInput.value !== ''
+      ? this.trainerStepBpmInput.value
+      : DEFAULT_TRAINER_STEP_BPM;
+
+    const rawInterval = this.trainerIntervalInput?.value;
+    const intervalBars = intervalUnit === TRAINER_INTERVAL_UNITS.BARS && rawInterval !== undefined && rawInterval !== ''
+      ? rawInterval
+      : DEFAULT_TRAINER_INTERVAL_BARS;
+    const intervalSeconds = intervalUnit === TRAINER_INTERVAL_UNITS.SECONDS && rawInterval !== undefined && rawInterval !== ''
+      ? rawInterval
+      : DEFAULT_TRAINER_INTERVAL_SECONDS;
+
+    return {
+      enabled,
+      startBpm,
+      endBpm,
+      stepBpm,
+      intervalUnit,
+      intervalBars,
+      intervalSeconds,
+    };
   }
 
   /**
