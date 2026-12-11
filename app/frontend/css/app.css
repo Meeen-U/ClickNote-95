@@ -251,6 +251,13 @@ body.cn95-desktop {
   outline: 1px dotted #00ff66;
 }
 
+.cn95-bpm-input:disabled {
+  background: transparent;
+  color: #00ff66;
+  opacity: 0.9;
+  cursor: not-allowed;
+}
+
 .cn95-bpm-unit {
   font-family: "Courier New", Consolas, monospace;
   font-size: 16px;
@@ -417,6 +424,12 @@ body.cn95-desktop {
   font-weight: 700;
 }
 
+.cn95-check-label.is-disabled {
+  color: var(--cn95-border-dark);
+  text-shadow: 1px 1px 0 var(--cn95-border-light);
+  cursor: not-allowed;
+}
+
 .cn95-inline-checks {
   display: flex;
   gap: 10px;
@@ -461,9 +474,28 @@ body.cn95-desktop {
   gap: 2px;
 }
 
+.cn95-mini-grid label.is-disabled {
+  color: var(--cn95-border-dark);
+  text-shadow: 1px 1px 0 var(--cn95-border-light);
+  cursor: not-allowed;
+}
+
 .cn95-num-input {
   border-radius: 0;
   padding: 2px 6px;
+}
+
+.form-control.cn95-num-input:disabled,
+.cn95-num-input:disabled {
+  background-color: #d6d6d6;
+  color: #686868;
+  border-top: 2px solid var(--cn95-border-dark);
+  border-left: 2px solid var(--cn95-border-dark);
+  border-right: 2px solid var(--cn95-border-light);
+  border-bottom: 2px solid var(--cn95-border-light);
+  text-shadow: 1px 1px 0 var(--cn95-border-light);
+  cursor: not-allowed;
+  opacity: 1;
 }
 
 .cn95-value-badge {
@@ -477,10 +509,34 @@ body.cn95-desktop {
   text-shadow: 1px 1px 0 var(--cn95-border-light);
 }
 
+.cn95-trainer-state,
 .cn95-mute-state {
   padding: 2px 8px;
   font-size: 12px;
   background-color: #efefef;
+  white-space: nowrap;
+}
+
+.cn95-trainer-state.is-standby {
+  color: #000080;
+}
+
+.cn95-trainer-state.is-running {
+  background-color: #e6eefc;
+  color: #000080;
+  font-weight: 700;
+}
+
+.cn95-trainer-state.is-final {
+  background-color: #fff4d6;
+  color: #663c00;
+  font-weight: 700;
+}
+
+.cn95-trainer-state.is-completed {
+  background-color: #e3f5e8;
+  color: #005a1e;
+  font-weight: 700;
 }
 
 /* メイン下段バー */

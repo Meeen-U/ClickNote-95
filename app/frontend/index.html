@@ -203,16 +203,24 @@
                     <img src="./img/ui-tempo-trainer.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
                     <span>テンポトレーナー</span>
                   </legend>
-                  <div class="cn95-setting-row">
-                    <label class="cn95-check-label">
-                      <input type="checkbox" id="trainer-enabled" disabled> テンポトレーナー ON
+                  <div class="cn95-setting-row cn95-space-between">
+                    <label class="cn95-check-label" for="trainer-enabled">
+                      <input type="checkbox" id="trainer-enabled"> テンポトレーナー ON
                     </label>
+                    <span class="cn95-trainer-state cn95-sunken" id="trainer-state" aria-live="polite">状態: OFF</span>
+                  </div>
+                  <div class="cn95-setting-row">
+                    <span class="cn95-label">上げる間隔</span>
+                    <div class="cn95-inline-checks" id="trainer-unit-radios">
+                      <label><input type="radio" name="trainer-interval-unit" id="trainer-unit-bars" value="bars" checked> 小節ごと</label>
+                      <label><input type="radio" name="trainer-interval-unit" id="trainer-unit-seconds" value="seconds"> 秒ごと</label>
+                    </div>
                   </div>
                   <div class="cn95-mini-grid">
-                    <label>開始BPM <input type="number" class="form-control form-control-sm cn95-num-input" value="80" disabled></label>
-                    <label>終了BPM <input type="number" class="form-control form-control-sm cn95-num-input" value="120" disabled></label>
-                    <label>上げ幅 <input type="number" class="form-control form-control-sm cn95-num-input" value="4" disabled></label>
-                    <label>間隔(小節) <input type="number" class="form-control form-control-sm cn95-num-input" value="4" disabled></label>
+                    <label for="trainer-start-bpm">開始BPM <input type="number" id="trainer-start-bpm" class="form-control form-control-sm cn95-num-input" value="80" min="20" max="299" step="1" inputmode="numeric"></label>
+                    <label for="trainer-end-bpm">終了BPM <input type="number" id="trainer-end-bpm" class="form-control form-control-sm cn95-num-input" value="120" min="21" max="300" step="1" inputmode="numeric"></label>
+                    <label for="trainer-step-bpm">上げ幅 <input type="number" id="trainer-step-bpm" class="form-control form-control-sm cn95-num-input" value="4" min="1" max="100" step="1" inputmode="numeric"></label>
+                    <label for="trainer-interval"><span id="trainer-interval-label">間隔(小節)</span> <input type="number" id="trainer-interval" class="form-control form-control-sm cn95-num-input" value="4" min="1" max="64" step="1" inputmode="numeric"></label>
                   </div>
                 </fieldset>
 
