@@ -25,8 +25,14 @@
  *    先読みスケジューラが小節頭（beat === 1）を予約するタイミングで TempoTrainer を評価し、
  *    音声予約用の先読み BPM（_scheduledBpm）を更新するとともに、UI 表示用の currentBpm や
  *    進行ステージ情報は実際の発音時刻に達した時点（_scheduledBarEvents）で同期させる。
+ *
+ * 5. 消音小節（鳴らす小節と無音小節の周期切り替え）との連動:
+ *    先読みスケジューラで各拍のクリックを予約する直前に MuteBarsController.evaluateBar(bar) を評価し、
+ *    無音小節（isMuted === true）では拍頭・細分ウラ音ともクリック音声を予約しない一方、
+ *    _scheduledBeats への拍頭登録と拍・小節進行は維持して復帰拍までのタイム軸と画面同期を保つ。
  */
 
+import { MuteBarsController } from './mute-bars.js';
 import { TempoTrainer } from './tempo-trainer.js';
 
 // BPM の設定可能範囲と初期値
@@ -227,6 +233,7 @@ export class MetronomeEngine {
    * @param {string} [options.subdivision='quarter'] 細分モード（'quarter' | 'eighth' | 'sixteenth' | 'triplet'）
    * @param {number} [options.swing=0] スウィング率（0〜100）
    * @param {object} [options.tempoTrainer] テンポトレーナー初期設定
+   * @param {object} [options.muteBars] 消音小節初期設定
    */
   constructor(options = {}) {
     // Web Audio API のコンテキストと全体音量ノード（初回再生時に生成）
@@ -274,6 +281,9 @@ export class MetronomeEngine {
 
     // テンポトレーナー（段階的昇速）状態管理インスタンスと同期用キュー
     this.tempoTrainer = new TempoTrainer(options.tempoTrainer);
+
+    // 消音小節（鳴らす小節と無音小節の周期切り替え）状態管理インスタンス
+    this.muteBars = new MuteBarsController(options.muteBars);
 
     // スケジューリング設定
     this.lookaheadSec = LOOKAHEAD_SEC;
@@ -335,6 +345,9 @@ export class MetronomeEngine {
     const startTime = this.audioContext.currentTime + START_OFFSET_SEC;
     this._nextNoteTime = startTime;
 
+    // 消音小節セッションを1小節目起点で開始する
+    this.muteBars.startSession(1);
+
     // テンポトレーナー有効時は開始BPMからセッションを開始し、無効時は現在設定中のBPMを使用する
     if (this.tempoTrainer.isEnabled()) {
       const initialBpm = this.tempoTrainer.startSession(startTime);
@@ -387,6 +400,7 @@ export class MetronomeEngine {
     if (this.tempoTrainer.isEnabled()) {
       this.tempoTrainer.stopSession({ completed: false });
     }
+    this.muteBars.stopSession();
     this._scheduledBpm = this.currentBpm;
 
     // 表示・次回再生向けに1小節目1拍目へ戻す
@@ -672,6 +686,100 @@ export class MetronomeEngine {
   }
 
   /**
+   * 消音小節の設定を部分更新する（再生中は数値設定の変更をロックして現在設定を返す）
+   *
+   * @param {object} [partialConfig={}]
+   * @returns {{ enabled: boolean, soundBars: number, silentBars: number }}
+   */
+  configureMuteBars(partialConfig = {}) {
+    if (this.isPlaying) {
+      return this.muteBars.getConfig();
+    }
+    return this.muteBars.configure(partialConfig);
+  }
+
+  /**
+   * 消音小節の有効／無効を切り替える（停止中・再生中とも切り替え可能）。
+   * 再生中に OFF → ON へ切り替えた場合は、次に迎える小節頭からサイクルを開始する。
+   *
+   * @param {boolean} enabled
+   * @returns {boolean}
+   */
+  setMuteBarsEnabled(enabled) {
+    if (!this.isPlaying) {
+      return this.muteBars.setEnabled(enabled, {
+        isPlaying: false,
+        nextCycleStartBar: 1,
+      });
+    }
+
+    const now = this.audioContext ? this.audioContext.currentTime : 0;
+    let nextCycleStartBar;
+    if (this._nextBeat === 1) {
+      nextCycleStartBar = this._nextBar;
+    } else {
+      const hasPendingBarHead = this._scheduledBeats.some(
+        (b) => b.bar === this._nextBar && b.beat === 1 && b.time > now
+      );
+      nextCycleStartBar = hasPendingBarHead ? this._nextBar : this._nextBar + 1;
+    }
+
+    return this.muteBars.setEnabled(enabled, {
+      isPlaying: true,
+      nextCycleStartBar,
+    });
+  }
+
+  /**
+   * 消音小節が有効かどうかを返す
+   * @returns {boolean}
+   */
+  isMuteBarsEnabled() {
+    return this.muteBars.isEnabled();
+  }
+
+  /**
+   * 現在の消音小節設定オブジェクトのコピーを返す
+   * @returns {{ enabled: boolean, soundBars: number, silentBars: number }}
+   */
+  getMuteBarsConfig() {
+    return this.muteBars.getConfig();
+  }
+
+  /**
+   * 現在発音時刻に到達している小節（currentBar）が無音小節かどうかを返す
+   * @returns {boolean}
+   */
+  isCurrentBarMuted() {
+    if (!this.isPlaying || !this.muteBars.isEnabled()) {
+      return false;
+    }
+    return this.muteBars.getStatus({
+      isPlaying: true,
+      currentBar: this.currentBar,
+    }).isMuted;
+  }
+
+  /**
+   * UI 表示用の消音小節進行ステータス（状態・ラベル・フェーズ内小節数・完了サイクル数）を返す
+   * @returns {{
+   *   state: 'off'|'standby'|'pending'|'sound'|'silent',
+   *   isMuted: boolean,
+   *   groupLabel: string,
+   *   statusBarLabel: string,
+   *   stepInPhase: number|null,
+   *   phaseTotalBars: number|null,
+   *   completedCycles: number
+   * }}
+   */
+  getMuteBarsStatus() {
+    return this.muteBars.getStatus({
+      isPlaying: this.isPlaying,
+      currentBar: this.currentBar,
+    });
+  }
+
+  /**
    * 指定した AudioContext 時刻に1発のクリック音を合成・予約する。
    * 後方互換のため boolean（true: 'accent', false: 'normal'）も受け付ける。
    *
@@ -833,17 +941,21 @@ export class MetronomeEngine {
       const quarterSeconds = 60.0 / activeBpm;
       const secondsPerBeat = this.beatUnit === 8 ? quarterSeconds * 0.5 : quarterSeconds;
 
-      // 1カウント内の細分オフセット（拍頭およびウラ音）をすべて予約する
-      const offsets = computeSubdivisionOffsets(this.timeSignature, this.subdivision, this.swing);
-      for (let subIndex = 0; subIndex < offsets.length; subIndex += 1) {
-        const clickTime = beatStartTime + offsets[subIndex] * secondsPerBeat;
-        const clickType = subIndex === 0
-          ? (isAccent ? 'accent' : 'normal')
-          : 'subdivision';
-        this.scheduleClick(clickTime, clickType);
+      // 消音小節が有効かつ無音小節（isMuted === true）に該当する場合は、拍頭・細分ウラ音ともクリックを予約しない
+      const muteEval = this.muteBars.evaluateBar(bar);
+      if (!muteEval.isMuted) {
+        // 1カウント内の細分オフセット（拍頭およびウラ音）をすべて予約する
+        const offsets = computeSubdivisionOffsets(this.timeSignature, this.subdivision, this.swing);
+        for (let subIndex = 0; subIndex < offsets.length; subIndex += 1) {
+          const clickTime = beatStartTime + offsets[subIndex] * secondsPerBeat;
+          const clickType = subIndex === 0
+            ? (isAccent ? 'accent' : 'normal')
+            : 'subdivision';
+          this.scheduleClick(clickTime, clickType);
+        }
       }
 
-      // 拍インジケーターが細分ウラ音で誤更新されないよう、拍頭（subIndex === 0）のみを記録する
+      // 拍インジケーターが細分ウラ音で誤更新されないよう、拍頭（subIndex === 0）のみを記録する（無音小節中も時刻同期を維持）
       this._scheduledBeats.push({ bar, beat, isAccent, time: beatStartTime });
 
       // 次の拍の予定時刻を進める
@@ -874,6 +986,7 @@ export class MetronomeEngine {
     this._scheduledBarEvents = [];
 
     this.tempoTrainer.stopSession({ completed: true });
+    this.muteBars.stopSession();
     this.currentBpm = this.tempoTrainer.getEndBpm();
     this._scheduledBpm = this.currentBpm;
     this._activeTrainerStage = this.tempoTrainer.getStageSnapshot();
