@@ -480,9 +480,35 @@ body.cn95-desktop {
   cursor: not-allowed;
 }
 
-.cn95-num-input {
+.form-control.cn95-num-input,
+.form-control.cn95-num-input:focus,
+.cn95-num-input,
+.cn95-num-input:focus {
+  height: 30px;
+  min-height: 30px;
+  padding: 2px 4px 2px 6px;
+  font-size: 13px;
+  line-height: 22px;
+  color: #000000;
+  background-color: #ffffff;
   border-radius: 0;
-  padding: 2px 6px;
+  border-top: 2px solid var(--cn95-border-dark);
+  border-left: 2px solid var(--cn95-border-dark);
+  border-right: 2px solid var(--cn95-border-light);
+  border-bottom: 2px solid var(--cn95-border-light);
+}
+
+.cn95-num-input::-webkit-textfield-decoration-container {
+  height: 100%;
+  align-items: center;
+}
+
+.cn95-num-input::-webkit-inner-spin-button,
+.cn95-num-input::-webkit-outer-spin-button {
+  height: 20px;
+  margin: 0;
+  align-self: center;
+  opacity: 1;
 }
 
 .form-control.cn95-num-input:disabled,
