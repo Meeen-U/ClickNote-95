@@ -5,8 +5,10 @@
 
 import { initShell } from './ui/shell.js';
 import { initMainScreen } from './ui/main-screen.js';
+import { initAuthDialog } from './ui/auth-dialog.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   initShell();
   initMainScreen();
+  initAuthDialog();
 });
