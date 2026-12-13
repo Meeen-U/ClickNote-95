@@ -148,3 +148,97 @@ export async function logout() {
     return { ok: false, status: 0 };
   }
 }
+
+/**
+ * 練習記録を1セッション分送信する（POST /api/practice/records）。
+ * client_session_id によりバックエンド側で冪等に登録される。
+ *
+ * @param {object} params
+ * @param {string} params.clientSessionId
+ * @param {number} params.durationSec
+ * @param {string} params.recordedAt ISO8601 文字列
+ * @param {string} [params.sourceType='FREE']
+ * @param {boolean} [params.completed=true]
+ * @param {boolean} [params.hasSkip=false]
+ */
+export async function createPracticeRecord({
+  clientSessionId,
+  durationSec,
+  recordedAt,
+  sourceType = 'FREE',
+  completed = true,
+  hasSkip = false,
+}) {
+  try {
+    const response = await fetch('/api/practice/records', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        client_session_id: clientSessionId,
+        duration_sec: durationSec,
+        recorded_at: recordedAt,
+        source_type: sourceType,
+        completed: Boolean(completed),
+        has_skip: Boolean(hasSkip),
+      }),
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok) {
+      return {
+        ok: true,
+        status: response.status,
+        record: data?.record ?? null,
+        duplicate: Boolean(data?.duplicate),
+        summary: data?.summary ?? null,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      message: data?.detail || '練習記録の保存に失敗しました。',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 今日の練習時間・連続日数などの練習サマリーを取得する（GET /api/practice/summary）。
+ */
+export async function getPracticeSummary() {
+  try {
+    const response = await fetch('/api/practice/summary', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        summary: data.summary ?? data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      message: data?.detail || '練習サマリーの取得に失敗しました。',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}

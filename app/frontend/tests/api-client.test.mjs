@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  createPracticeRecord,
   getAuthStatus,
+  getPracticeSummary,
   login,
   logout,
   warmupBackend,
@@ -133,6 +135,119 @@ test('logout: POST /api/auth/logout を送信する', async () => {
   try {
     const res = await logout();
     assert.deepEqual(res, { ok: true, status: 200 });
+  } finally {
+    restore();
+  }
+});
+
+test('createPracticeRecord: snake_case ボディで POST し成功時に record/duplicate/summary を返す', async () => {
+  const summary = {
+    today_date: '2026-12-13',
+    today_duration_sec: 120,
+    current_streak_days: 1,
+    longest_streak_days: 3,
+    total_duration_sec: 600,
+    streak_threshold_sec: 300,
+  };
+  const restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/practice/records');
+    assert.equal(init.method, 'POST');
+    assert.equal(init.credentials, 'same-origin');
+    const body = JSON.parse(init.body);
+    assert.deepEqual(body, {
+      client_session_id: 'sess-001',
+      duration_sec: 45,
+      recorded_at: '2026-12-13T10:00:00.000Z',
+      source_type: 'FREE',
+      completed: true,
+      has_skip: false,
+    });
+    return jsonResponse(201, {
+      record: { id: 1, client_session_id: 'sess-001', duration_sec: 45 },
+      duplicate: false,
+      summary,
+    });
+  });
+
+  try {
+    const res = await createPracticeRecord({
+      clientSessionId: 'sess-001',
+      durationSec: 45,
+      recordedAt: '2026-12-13T10:00:00.000Z',
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.status, 201);
+    assert.equal(res.duplicate, false);
+    assert.equal(res.record.client_session_id, 'sess-001');
+    assert.deepEqual(res.summary, summary);
+  } finally {
+    restore();
+  }
+});
+
+test('createPracticeRecord: 401 や通信失敗時に ok=false を返す', async () => {
+  let restore = mockFetch(async () =>
+    jsonResponse(401, { detail: '認証が必要です' })
+  );
+  try {
+    const unauthed = await createPracticeRecord({
+      clientSessionId: 'sess-401',
+      durationSec: 30,
+      recordedAt: '2026-12-13T10:00:00.000Z',
+    });
+    assert.equal(unauthed.ok, false);
+    assert.equal(unauthed.status, 401);
+    assert.equal(unauthed.message, '認証が必要です');
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () => {
+    throw new TypeError('offline');
+  });
+  try {
+    const offline = await createPracticeRecord({
+      clientSessionId: 'sess-offline',
+      durationSec: 30,
+      recordedAt: '2026-12-13T10:00:00.000Z',
+    });
+    assert.equal(offline.ok, false);
+    assert.equal(offline.status, 0);
+  } finally {
+    restore();
+  }
+});
+
+test('getPracticeSummary: GET /api/practice/summary の成功・失敗を処理する', async () => {
+  const summary = {
+    today_date: '2026-12-13',
+    today_duration_sec: 300,
+    current_streak_days: 5,
+    longest_streak_days: 10,
+    total_duration_sec: 3600,
+    streak_threshold_sec: 300,
+  };
+  let restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/practice/summary');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.credentials, 'same-origin');
+    return jsonResponse(200, summary);
+  });
+  try {
+    const res = await getPracticeSummary();
+    assert.deepEqual(res, { ok: true, status: 200, summary });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () =>
+    jsonResponse(401, { detail: '未ログオン' })
+  );
+  try {
+    const failed = await getPracticeSummary();
+    assert.equal(failed.ok, false);
+    assert.equal(failed.status, 401);
+    assert.equal(failed.message, '未ログオン');
   } finally {
     restore();
   }

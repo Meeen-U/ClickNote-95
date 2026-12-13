@@ -6,9 +6,24 @@
 import { initShell } from './ui/shell.js';
 import { initMainScreen } from './ui/main-screen.js';
 import { initAuthDialog } from './ui/auth-dialog.js';
+import { initPracticeTracker } from './practice/practice-tracker.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   initShell();
-  initMainScreen();
-  initAuthDialog();
+  const practiceTracker = initPracticeTracker();
+
+  initMainScreen({
+    onPlaybackStart: ({ sourceType } = {}) => {
+      practiceTracker.startSession({ sourceType });
+    },
+    onPlaybackStop: ({ completed } = {}) => {
+      practiceTracker.stopSession({ completed });
+    },
+  });
+
+  initAuthDialog({
+    onAuthenticated: () => {
+      practiceTracker.syncOnAuthenticated();
+    },
+  });
 });

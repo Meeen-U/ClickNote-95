@@ -94,7 +94,11 @@ const MAX_VOLUME_PERCENT = 100;
 const TRAINER_BPM_LOCK_REASON = 'テンポトレーナー再生中は手動BPM変更できません';
 
 export class MainScreen {
-  constructor() {
+  constructor({ onPlaybackStart = null, onPlaybackStop = null } = {}) {
+    // --- 外部連携コールバック（練習時間トラッカー等） ---
+    this.onPlaybackStart = typeof onPlaybackStart === 'function' ? onPlaybackStart : null;
+    this.onPlaybackStop = typeof onPlaybackStop === 'function' ? onPlaybackStop : null;
+
     // --- パネル要素（他タブ表示中のショートカット抑止判定にも使用） ---
     this.panelMainEl = document.getElementById('panel-main');
 
@@ -474,6 +478,9 @@ export class MainScreen {
       this._syncTrainerControls();
       this._syncMuteBarsControls();
       this._syncPlaybackLocks();
+      if (this.onPlaybackStop) {
+        this.onPlaybackStop({ reason: 'manual', completed: true });
+      }
       return;
     }
 
@@ -496,6 +503,9 @@ export class MainScreen {
 
       if (this.engine.isPlaying) {
         this._startVisualSyncLoop();
+        if (this.onPlaybackStart) {
+          this.onPlaybackStart({ sourceType: 'FREE' });
+        }
       } else {
         this._stopVisualSyncLoop();
         this.updateBeatIndicator(null, 1);
@@ -569,6 +579,9 @@ export class MainScreen {
       this._syncTrainerControls();
       this._syncMuteBarsControls();
       this._syncPlaybackLocks();
+      if (this.onPlaybackStop) {
+        this.onPlaybackStop({ reason: 'trainer_completed', completed: true });
+      }
       return;
     }
 
@@ -1483,10 +1496,13 @@ export class MainScreen {
 
 /**
  * メイン画面コントローラを生成・初期化するエントリー関数
+ * @param {object} [options]
+ * @param {(info: { sourceType: string }) => void} [options.onPlaybackStart]
+ * @param {(info: { reason: string, completed: boolean }) => void} [options.onPlaybackStop]
  * @returns {MainScreen}
  */
-export function initMainScreen() {
-  const mainScreen = new MainScreen();
+export function initMainScreen(options = {}) {
+  const mainScreen = new MainScreen(options);
   mainScreen.init();
   return mainScreen;
 }
