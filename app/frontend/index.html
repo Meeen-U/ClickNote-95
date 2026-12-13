@@ -321,6 +321,7 @@
           <span class="cn95-status-cell cn95-sunken" id="status-playback">停止中</span>
           <span class="cn95-status-cell cn95-sunken" id="status-bpm">120 BPM</span>
           <span class="cn95-status-cell cn95-sunken" id="status-mute">消音小節: OFF</span>
+          <span class="cn95-status-cell cn95-sunken" id="auth-user-status">確認中...</span>
         </footer>
       </section>
     </main>
@@ -355,6 +356,12 @@
         <button type="button" class="cn95-start-item cn95-icon-inline" role="menuitem" disabled>
           <img src="./img/ui-settings.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
           <span>設定（Sprint 5で実装予定）</span>
+        </button>
+      </li>
+      <li>
+        <button type="button" id="btn-start-logout" class="cn95-start-item cn95-icon-inline" role="menuitem" disabled hidden>
+          <img src="./img/ui-user.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+          <span>ログオフ</span>
         </button>
       </li>
     </ul>
@@ -392,6 +399,46 @@
       </span>
     </div>
   </nav>
+
+  <!-- Windows 95 風ログオンダイアログ（個人用ログイン保護） -->
+  <div id="auth-overlay" class="cn95-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-dialog-title" hidden>
+    <section class="card cn95-window cn95-auth-dialog">
+      <header class="card-header cn95-titlebar">
+        <div class="cn95-titlebar-left">
+          <img src="./img/clicknote95-icon.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+          <h2 id="auth-dialog-title" class="cn95-title-text">ClickNote 95 へログオン</h2>
+        </div>
+      </header>
+      <div class="card-body cn95-auth-body">
+        <div class="cn95-auth-header">
+          <img src="./img/ui-user.svg" alt="" class="cn95-pixel-icon cn95-auth-icon" width="36" height="36">
+          <p class="cn95-auth-lead">
+            練習記録をクラウドへ同期するため、個人用パスフレーズを入力してください。
+          </p>
+        </div>
+
+        <form id="auth-login-form" class="cn95-auth-form" autocomplete="on">
+          <input type="text" name="username" value="owner" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true">
+          <div class="cn95-auth-field">
+            <label for="auth-password" class="cn95-auth-label">パスフレーズ:</label>
+            <input
+              id="auth-password"
+              name="password"
+              type="password"
+              class="form-control cn95-auth-input"
+              autocomplete="current-password"
+              required
+            >
+          </div>
+          <p id="auth-error" class="cn95-auth-error" role="alert" aria-live="assertive" hidden></p>
+          <div class="cn95-auth-actions">
+            <button type="submit" id="btn-auth-submit" class="btn btn-primary cn95-auth-btn">OK</button>
+            <button type="button" id="btn-auth-offline" class="btn btn-primary cn95-auth-btn" hidden>オフラインで練習のみ</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
 
   <script type="module" src="./js/main.js"></script>
 </body>

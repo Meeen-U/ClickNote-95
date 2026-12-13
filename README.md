@@ -61,8 +61,32 @@ python -m http.server 8000 --directory app/frontend
 
 起動後、ブラウザで `http://localhost:8000/` を開きます。
 
-### バックエンド (`app/backend`)
-Sprint 4 以降で FastAPI サーバーを構成した際は、`app/backend` 仮想環境から `uvicorn` で起動します（詳細はバックエンド実装時に追記します）。
+### バックエンド (`app/backend`)（同一オリジン起動・推奨）
+FastAPI から `app/frontend/` の静的ファイルと API を同一オリジンで配信します。
+
+```powershell
+cd app/backend
+python -m venv .venv
+.\.venv\Scripts\pip install -r requirements.txt
+Copy-Item .env.example .env
+# .env の DATABASE_URL / SESSION_SECRET / AUTH_PASSWORD_HASH を設定する
+# パスワードハッシュ生成:
+.\.venv\Scripts\python scripts/hash_password.py
+# 起動:
+.\.venv\Scripts\uvicorn app.main:app --reload --port 8000
+```
+
+起動後、ブラウザで `http://localhost:8000/` を開きます。
+
+テスト実行:
+
+```powershell
+# バックエンド（app/backend 配下）
+.\.venv\Scripts\pytest -v
+
+# フロントエンド（リポジトリルート）
+node --test app/frontend/tests/*.test.mjs
+```
 
 ## ドキュメント
 

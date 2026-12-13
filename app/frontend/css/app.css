@@ -213,7 +213,7 @@ body.cn95-desktop {
   background-color: var(--cn95-surface);
 }
 
-.cn95-groupbox > legend {
+.cn95-groupbox>legend {
   width: auto;
   max-width: none;
   margin-bottom: 0;
@@ -829,4 +829,103 @@ body.cn95-desktop {
   .cn95-tray-stats {
     display: none;
   }
+}
+
+/* Windows 95 風ログオンダイアログ（Sprint 4: 個人用ログイン保護） */
+.cn95-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: rgba(0, 128, 128, 0.72);
+}
+
+.cn95-modal-overlay[hidden] {
+  display: none;
+}
+
+.cn95-auth-dialog {
+  width: min(92vw, 390px);
+  max-width: 390px;
+}
+
+.cn95-auth-body {
+  padding: 14px 16px 16px;
+  background-color: var(--cn95-face, #c0c0c0);
+}
+
+.cn95-auth-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.cn95-auth-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.cn95-auth-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #000000;
+}
+
+.cn95-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cn95-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cn95-auth-label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #000000;
+}
+
+/* w95.css の .form-control (font-size: .6rem) 上書き対策＋iOS Safari ズーム防止 */
+.cn95-auth-input.form-control {
+  height: auto;
+  min-height: 34px;
+  padding: 6px 8px;
+  font-size: 16px;
+  line-height: 1.4;
+  color: #000000;
+  background-color: #ffffff;
+}
+
+.cn95-auth-error {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #8b0000;
+  background-color: #fff3f3;
+  border: 1px solid #8b0000;
+}
+
+.cn95-auth-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.cn95-auth-btn {
+  min-width: 88px;
+  padding: 5px 14px;
+  font-size: 13px;
 }
