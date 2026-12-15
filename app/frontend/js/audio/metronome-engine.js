@@ -433,6 +433,7 @@ export class MetronomeEngine {
     // カウントインありの場合は本演奏 1小節目 1拍目の発音時刻まで昇速カウント・経過秒を進めない。
     if (this.tempoTrainer.isEnabled()) {
       if (this._activeCountInTotalBars > 0) {
+        this.tempoTrainer.reset();
         const startBpm = this.tempoTrainer.getStartBpm();
         this.currentBpm = startBpm;
         this._scheduledBpm = startBpm;
@@ -851,7 +852,7 @@ export class MetronomeEngine {
    */
   getTempoTrainerStatus() {
     return this.tempoTrainer.getStatus({
-      isPlaying: this.isPlaying,
+      isPlaying: this.isPlaying && !this.isInCountIn,
       currentBar: this.currentBar,
       currentTimeSec: this.audioContext ? this.audioContext.currentTime : 0,
       stageBpm: this._activeTrainerStage.stageBpm,

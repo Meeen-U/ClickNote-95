@@ -694,5 +694,57 @@ describe('MetronomeEngine クラス動作', () => {
       // 本演奏2小節目（9〜12拍目＝index 8..11）は 120BPM（0.5秒間隔）
       assert.ok(Math.abs((mockCtx.scheduledClicks[9].time - mockCtx.scheduledClicks[8].time) - 0.5) < 1e-6);
     });
+
+    test('カウントイン × テンポトレーナー（秒モード・完走後再再生）: カウントイン中は待機（standby）となり経過秒を消費せず前回完走フラグもクリアされること', async () => {
+      const engine = new MetronomeEngine({
+        timeSignature: '4/4',
+        countInBars: 1,
+        tempoTrainer: {
+          enabled: true,
+          startBpm: 100,
+          endBpm: 120,
+          stepBpm: 20,
+          intervalUnit: 'seconds',
+          intervalSeconds: 5,
+        },
+      });
+      const mockCtx = createMockAudioContext(0);
+      engine.audioContext = mockCtx;
+      engine.masterGain = mockCtx.createGain();
+
+      // 直前セッションが完走終了した状態を再現する
+      engine.tempoTrainer.stopSession({ completed: true });
+      assert.equal(engine.getTempoTrainerStatus().state, 'completed');
+
+      await engine.start();
+      if (engine._timerId !== null) {
+        clearInterval(engine._timerId);
+        engine._timerId = null;
+      }
+
+      // カウントイン中（t=1.0s）は前回完走表示が消えて standby となり、残り秒カウントダウンが始まらないこと
+      for (let t = 0.05; t <= 1.0; t += 0.05) {
+        mockCtx.currentTime = t;
+        engine._schedulerTick();
+        engine.consumeDueBeats();
+      }
+      assert.equal(engine.isInCountIn, true);
+      const statusDuringCountIn = engine.getTempoTrainerStatus();
+      assert.equal(statusDuringCountIn.state, 'standby');
+      assert.equal(engine.isTempoTrainerCompleted(), false);
+
+      // 本演奏 1小節目 1拍目到達後（4/4・100BPM の 1小節 = 2.4s → t=2.45s）に running となり 5秒カウントが始まること
+      for (let t = 1.05; t <= 2.5; t += 0.05) {
+        mockCtx.currentTime = t;
+        engine._schedulerTick();
+        engine.consumeDueBeats();
+      }
+      assert.equal(engine.isInCountIn, false);
+      const statusAtMainStart = engine.getTempoTrainerStatus();
+      assert.equal(statusAtMainStart.state, 'running');
+      assert.equal(statusAtMainStart.remainingSeconds, 5);
+
+      engine.stop();
+    });
   });
 });
