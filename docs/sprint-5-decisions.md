@@ -114,6 +114,15 @@ Sprint 5（優先順位1・v0.1 完了：記録画面［ストリーク／ヒー
 
 ---
 
-## 6. v0.1 クラウド無料ホスティング先への実デプロイ（決定）
+## 6. v0.1 クラウド無料ホスティング先への実デプロイ（確定・実施済）
 
-- Sprint 5 後半（記録画面・設定ダイアログの機能実装および自動テスト完了後）に、無料枠ホスティング先（例：FastAPI＝Render 無料枠、PostgreSQL＝Neon 無料枠等）へ実デプロイし、PC・スマホでのマルチデバイス動作確認を行う。具体的なサービス選定・環境変数設定は実装完了後に確認して確定する。
+- **ホスティング構成（2026-12-15 確定・完全無料・クレカ不要）**:
+  - **アプリサーバー（FastAPI ＋ 同一オリジン静的配信）**: **Render** 無料枠（Singapore リージョン、GitHub `main` ブランチ連携自動デプロイ）
+  - **データベース（PostgreSQL）**: **Neon** 無料枠（Asia Pacific リージョン、Pooled connection 利用）
+- **Render 本番起動設定**:
+  - **Root Directory**: 空欄（リポジトリルート基準で起動し、`app/frontend/` を同一オリジン配信）
+  - **Build Command**: `pip install -r app/backend/requirements.txt`
+  - **Start Command**: `uvicorn app.main:app --app-dir app/backend --host 0.0.0.0 --port $PORT`
+  - **Health Check Path**: `/health`
+  - **環境変数**: `APP_ENV=production`, `DATABASE_URL`, `AUTH_PASSWORD_HASH`（クォートなし）, `SESSION_SECRET`, `COOKIE_SECURE=true`, `OWNER_USER_ID=owner`, `PYTHON_VERSION=3.12.8`
+- HTTPS 本番 URL にて `Live` 稼働し、PC・iPhone でのログオンおよび練習記録・設定のマルチデバイス同期を確認済み。
