@@ -75,3 +75,28 @@ class MonthlyPracticeResponse(BaseModel):
     streak_threshold_sec: int
     days: list[DailyPracticeItem]
 
+
+ClickSoundType = Literal["electronic", "woodblock", "hihat"]
+CountInBarsType = Literal[0, 1, 2, 4]
+
+
+class UserSettingsUpdate(BaseModel):
+    """ユーザー設定の更新リクエスト。"""
+
+    click_sound: ClickSoundType
+    click_volume: int = Field(ge=0, le=100)
+    drum_volume: int = Field(ge=0, le=100)
+    count_in_bars: CountInBarsType
+
+
+class UserSettingsResponse(BaseModel):
+    """ユーザー設定のレスポンス。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    click_sound: ClickSoundType
+    click_volume: int
+    drum_volume: int
+    count_in_bars: CountInBarsType
+
+
