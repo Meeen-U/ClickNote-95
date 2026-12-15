@@ -68,20 +68,24 @@ function createFakeWindow() {
   };
 }
 
-test('formatPracticeDuration: 境界値（0秒・1秒・59秒・60秒・3600秒・3660秒）を正しくフォーマットする', () => {
-  assert.equal(formatPracticeDuration(0), '0分');
-  assert.equal(formatPracticeDuration(-10), '0分');
-  assert.equal(formatPracticeDuration(Number.NaN), '0分');
+test('formatPracticeDuration: Sprint 5 確定仕様（1分以上も常に秒まで表示）で境界値を正しくフォーマットする', () => {
+  assert.equal(formatPracticeDuration(0), '0秒');
+  assert.equal(formatPracticeDuration(-10), '0秒');
+  assert.equal(formatPracticeDuration(Number.NaN), '0秒');
+  assert.equal(formatPracticeDuration(Number.POSITIVE_INFINITY), '0秒');
+  assert.equal(formatPracticeDuration(0.9), '0秒');
   assert.equal(formatPracticeDuration(1), '1秒');
   assert.equal(formatPracticeDuration(45), '45秒');
   assert.equal(formatPracticeDuration(59), '59秒');
-  assert.equal(formatPracticeDuration(60), '1分');
-  assert.equal(formatPracticeDuration(119), '1分');
-  assert.equal(formatPracticeDuration(720), '12分');
-  assert.equal(formatPracticeDuration(3599), '59分');
-  assert.equal(formatPracticeDuration(3600), '1時間');
-  assert.equal(formatPracticeDuration(3660), '1時間1分');
-  assert.equal(formatPracticeDuration(4500), '1時間15分');
+  assert.equal(formatPracticeDuration(60), '1分0秒');
+  assert.equal(formatPracticeDuration(119), '1分59秒');
+  assert.equal(formatPracticeDuration(300), '5分0秒');
+  assert.equal(formatPracticeDuration(330), '5分30秒');
+  assert.equal(formatPracticeDuration(720), '12分0秒');
+  assert.equal(formatPracticeDuration(3599), '59分59秒');
+  assert.equal(formatPracticeDuration(3600), '1時間0分0秒');
+  assert.equal(formatPracticeDuration(3660), '1時間1分0秒');
+  assert.equal(formatPracticeDuration(4815), '1時間20分15秒');
 });
 
 test('computeElapsedDurationSec: 1秒未満切り捨て・0秒除外を正確に計算する', () => {
@@ -115,9 +119,9 @@ test('buildDisplayPracticeStats: 未送信キューの当日分を楽観加算�
     nowMs
   );
   assert.equal(todayStats.todayDurationSec, 180);
-  assert.equal(todayStats.formattedToday, '3分');
+  assert.equal(todayStats.formattedToday, '3分0秒');
   assert.equal(todayStats.streakText, '3日');
-  assert.equal(todayStats.taskbarText, '今日: 3分 | 連続: 3日');
+  assert.equal(todayStats.taskbarText, '今日: 3分0秒 | 連続: 3日');
 
   // キャッシュが前日のものなら today_duration_sec は 0 から始める
   const staleStats = buildDisplayPracticeStats(
@@ -299,8 +303,8 @@ test('PracticeTracker: API 失敗（オフライン／401）時にキューへ�
   await tracker.stopSession();
 
   assert.equal(tracker.getPendingRecords().length, 2);
-  // 未送信キュー 30 + 60 = 90秒 -> 1分 として楽観表示される
-  assert.equal(doc.elements['today-practice-time'].textContent, '1分');
+  // 未送信キュー 30 + 60 = 90秒 -> 1分30秒 として楽観表示される
+  assert.equal(doc.elements['today-practice-time'].textContent, '1分30秒');
 
   // 401 中に flush してもキューは保持される
   const failedFlush = await tracker.flushPendingRecords();
@@ -316,7 +320,7 @@ test('PracticeTracker: API 失敗（オフライン／401）時にキューへ�
   assert.equal(okFlush.stoppedByError, false);
   assert.deepEqual(sentIds, ['sess-1', 'sess-2']);
   assert.equal(JSON.parse(storage.getItem(PENDING_RECORDS_STORAGE_KEY)).length, 0);
-  assert.equal(doc.elements['today-practice-time'].textContent, '1分');
+  assert.equal(doc.elements['today-practice-time'].textContent, '1分30秒');
   assert.equal(doc.elements['current-streak-days'].textContent, '1日');
 
   tracker.destroy();
@@ -469,7 +473,7 @@ test('PracticeTracker: 422/409 等のクライアント恒久エラーレコー�
   assert.equal(result.stoppedByError, false);
   assert.equal(tracker.getPendingRecords().length, 0);
   assert.deepEqual(JSON.parse(storage.getItem(PENDING_RECORDS_STORAGE_KEY)), []);
-  assert.equal(doc.elements['today-practice-time'].textContent, '1分');
+  assert.equal(doc.elements['today-practice-time'].textContent, '1分0秒');
 });
 
 test('PracticeTracker: 同時 flushPendingRecords() の二重呼び出しでも二重送信せず、進行中に追加されたレコードも漏れなく1回ずつ送信する', async () => {
@@ -545,7 +549,7 @@ test('PracticeTracker: 同時 flushPendingRecords() の二重呼び出しでも�
   assert.equal(stop1Res.flushResult.sentCount, 2);
   assert.equal(concurrentFlushRes.sentCount, 2);
   assert.equal(stop2Res.flushResult.sentCount, 2);
-  assert.equal(doc.elements['today-practice-time'].textContent, '1分');
+  assert.equal(doc.elements['today-practice-time'].textContent, '1分0秒');
 });
 
 test('PracticeTracker: syncOnAuthenticated はキュー空ならサマリーを取得し、フラッシュで更新済みなら重複取得しない', async () => {
@@ -594,7 +598,7 @@ test('PracticeTracker: syncOnAuthenticated はキュー空ならサマリーを�
   // キュー空の状態で syncOnAuthenticated -> getPracticeSummary が1回呼ばれる
   await tracker.syncOnAuthenticated();
   assert.equal(summaryGetCalls, 1);
-  assert.equal(doc.elements['today-practice-time'].textContent, '2分');
+  assert.equal(doc.elements['today-practice-time'].textContent, '2分0秒');
   assert.equal(doc.elements['current-streak-days'].textContent, '2日');
 
   // キューに1件積んで（autoFlush: false）syncOnAuthenticated -> フラッシュ応答の summary で更新され getPracticeSummary は増えない
@@ -620,6 +624,69 @@ test('PracticeTracker: syncOnAuthenticated はキュー空ならサマリーを�
   });
   await tracker2.syncOnAuthenticated();
   assert.equal(summaryGetCalls, 1);
-  assert.equal(doc.elements['today-practice-time'].textContent, '5分');
+  assert.equal(doc.elements['today-practice-time'].textContent, '5分0秒');
   assert.equal(doc.elements['current-streak-days'].textContent, '4日');
+});
+
+test('PracticeTracker: subscribe() で状態変化スナップショットを受信でき、unsubscribe で解除できる', async () => {
+  let currentNow = Date.parse('2026-12-15T10:00:00.000Z');
+  const storage = createMemoryStorage();
+  const snapshots = [];
+
+  const tracker = new PracticeTracker({
+    storage,
+    now: () => currentNow,
+    generateId: () => 'sess-sub-1',
+    documentObj: null, // document 無し環境でも通知が届くことを確認
+    windowObj: null,
+    api: {
+      createPracticeRecord: async (payload) => ({
+        ok: true,
+        status: 201,
+        record: { client_session_id: payload.clientSessionId },
+        duplicate: false,
+        summary: {
+          today_date: '2026-12-15',
+          today_duration_sec: 75,
+          current_streak_days: 3,
+          longest_streak_days: 6,
+          total_duration_sec: 3675,
+          streak_threshold_sec: 300,
+        },
+      }),
+      getPracticeSummary: async () => ({ ok: true, status: 200, summary: null }),
+    },
+  });
+
+  // 壊れたリスナーが混ざっていても他リスナーに悪影響が出ないことも確認
+  const unsubBroken = tracker.subscribe(() => {
+    throw new Error('listener error');
+  });
+  const unsub = tracker.subscribe((snapshot) => {
+    snapshots.push(snapshot);
+  });
+
+  tracker.startSession();
+  currentNow += 75000;
+  await tracker.stopSession();
+
+  // stopSession() でキュー追加時と API 成功時の2回通知される
+  assert.equal(snapshots.length, 2);
+  assert.equal(snapshots[0].pendingRecords.length, 1);
+  assert.equal(snapshots[0].displayStats.formattedToday, '1分15秒');
+  assert.equal(snapshots[1].pendingRecords.length, 0);
+  assert.equal(snapshots[1].summary.longest_streak_days, 6);
+  assert.equal(snapshots[1].displayStats.formattedToday, '1分15秒');
+  assert.equal(snapshots[1].displayStats.streakText, '3日');
+
+  // getSnapshot() が最新状態のコピーを返すこと
+  const latest = tracker.getSnapshot();
+  assert.equal(latest.summary.total_duration_sec, 3675);
+  assert.equal(latest.displayStats.formattedToday, '1分15秒');
+
+  // 購読解除後は通知されない
+  unsub();
+  unsubBroken();
+  tracker.render();
+  assert.equal(snapshots.length, 2);
 });

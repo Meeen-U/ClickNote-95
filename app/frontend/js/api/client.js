@@ -242,3 +242,127 @@ export async function getPracticeSummary() {
     };
   }
 }
+
+/**
+ * 指定年月の日別練習時間一覧（月単位ヒートマップ用）を取得する（GET /api/practice/daily）。
+ *
+ * @param {object} params
+ * @param {number} params.year 西暦年（例: 2026）
+ * @param {number} params.month 月（1〜12）
+ */
+export async function getMonthlyPracticeDaily({ year, month }) {
+  try {
+    const url = `/api/practice/daily?year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}`;
+    const response = await fetch(url, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        daily: data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      message: data?.detail || '月別練習記録の取得に失敗しました。',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * ログインユーザーの保存済み設定を取得する（GET /api/settings）。
+ */
+export async function getUserSettings() {
+  try {
+    const response = await fetch('/api/settings', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        settings: data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      message: data?.detail || 'ユーザー設定の取得に失敗しました。',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * ログインユーザーの設定を更新保存する（PUT /api/settings）。
+ *
+ * @param {object} params
+ * @param {string} params.clickSound クリック音種別（'electronic' | 'woodblock' | 'hihat'）
+ * @param {number} params.clickVolume クリック音量（0〜100）
+ * @param {number} params.drumVolume ドラム音量（0〜100）
+ * @param {number} params.countInBars カウントイン小節数（0 | 1 | 2 | 4）
+ */
+export async function updateUserSettings({
+  clickSound,
+  clickVolume,
+  drumVolume,
+  countInBars,
+}) {
+  try {
+    const response = await fetch('/api/settings', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        click_sound: clickSound,
+        click_volume: clickVolume,
+        drum_volume: drumVolume,
+        count_in_bars: countInBars,
+      }),
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        settings: data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      message: data?.detail || 'ユーザー設定の保存に失敗しました。',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}

@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import {
   createPracticeRecord,
   getAuthStatus,
+  getMonthlyPracticeDaily,
   getPracticeSummary,
+  getUserSettings,
   login,
   logout,
+  updateUserSettings,
   warmupBackend,
 } from '../js/api/client.js';
 
@@ -248,6 +251,163 @@ test('getPracticeSummary: GET /api/practice/summary の成功・失敗を処理�
     assert.equal(failed.ok, false);
     assert.equal(failed.status, 401);
     assert.equal(failed.message, '未ログオン');
+  } finally {
+    restore();
+  }
+});
+
+test('getMonthlyPracticeDaily: GET /api/practice/daily の成功・失敗・通信断を処理する', async () => {
+  const daily = {
+    year: 2026,
+    month: 12,
+    today_date: '2026-12-15',
+    streak_threshold_sec: 300,
+    days: [
+      { date: '2026-12-01', duration_sec: 0, streak_qualified: false },
+      { date: '2026-12-15', duration_sec: 930, streak_qualified: true },
+    ],
+  };
+
+  let restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/practice/daily?year=2026&month=12');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(init.cache, 'no-store');
+    return jsonResponse(200, daily);
+  });
+  try {
+    const res = await getMonthlyPracticeDaily({ year: 2026, month: 12 });
+    assert.deepEqual(res, { ok: true, status: 200, daily });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () =>
+    jsonResponse(422, { detail: 'month は 1〜12 を指定してください。' })
+  );
+  try {
+    const failed = await getMonthlyPracticeDaily({ year: 2026, month: 13 });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.status, 422);
+    assert.equal(failed.message, 'month は 1〜12 を指定してください。');
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () => {
+    throw new TypeError('offline');
+  });
+  try {
+    const offline = await getMonthlyPracticeDaily({ year: 2026, month: 12 });
+    assert.equal(offline.ok, false);
+    assert.equal(offline.status, 0);
+  } finally {
+    restore();
+  }
+});
+
+test('getUserSettings: GET /api/settings の成功・失敗・通信断を処理する', async () => {
+  const settings = {
+    click_sound: 'woodblock',
+    click_volume: 75,
+    drum_volume: 80,
+    count_in_bars: 2,
+  };
+
+  let restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/settings');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(init.cache, 'no-store');
+    return jsonResponse(200, settings);
+  });
+  try {
+    const res = await getUserSettings();
+    assert.deepEqual(res, { ok: true, status: 200, settings });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () =>
+    jsonResponse(401, { detail: '認証が必要です' })
+  );
+  try {
+    const unauthed = await getUserSettings();
+    assert.equal(unauthed.ok, false);
+    assert.equal(unauthed.status, 401);
+    assert.equal(unauthed.message, '認証が必要です');
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () => {
+    throw new TypeError('network down');
+  });
+  try {
+    const offline = await getUserSettings();
+    assert.equal(offline.ok, false);
+    assert.equal(offline.status, 0);
+  } finally {
+    restore();
+  }
+});
+
+test('updateUserSettings: PUT /api/settings へ snake_case ボディを送信し成功・失敗を処理する', async () => {
+  const savedSettings = {
+    click_sound: 'hihat',
+    click_volume: 65,
+    drum_volume: 80,
+    count_in_bars: 4,
+  };
+
+  let restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/settings');
+    assert.equal(init.method, 'PUT');
+    assert.equal(init.credentials, 'same-origin');
+    assert.deepEqual(JSON.parse(init.body), savedSettings);
+    return jsonResponse(200, savedSettings);
+  });
+  try {
+    const res = await updateUserSettings({
+      clickSound: 'hihat',
+      clickVolume: 65,
+      drumVolume: 80,
+      countInBars: 4,
+    });
+    assert.deepEqual(res, { ok: true, status: 200, settings: savedSettings });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () =>
+    jsonResponse(422, { detail: 'count_in_bars は 0, 1, 2, 4 のいずれかを指定してください。' })
+  );
+  try {
+    const failed = await updateUserSettings({
+      clickSound: 'hihat',
+      clickVolume: 65,
+      drumVolume: 80,
+      countInBars: 3,
+    });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.status, 422);
+    assert.equal(failed.message, 'count_in_bars は 0, 1, 2, 4 のいずれかを指定してください。');
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () => {
+    throw new TypeError('offline');
+  });
+  try {
+    const offline = await updateUserSettings({
+      clickSound: 'electronic',
+      clickVolume: 80,
+      drumVolume: 80,
+      countInBars: 0,
+    });
+    assert.equal(offline.ok, false);
+    assert.equal(offline.status, 0);
   } finally {
     restore();
   }
