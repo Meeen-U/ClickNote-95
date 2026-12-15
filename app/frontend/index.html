@@ -137,7 +137,7 @@
                         <img src="./img/ui-clock.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
                         <span>今日の練習時間</span>
                       </span>
-                      <strong class="cn95-summary-value" id="today-practice-time">0分</strong>
+                      <strong class="cn95-summary-value" id="today-practice-time">0秒</strong>
                     </div>
                     <div class="cn95-summary-item cn95-sunken">
                       <span class="cn95-summary-label cn95-icon-inline">
@@ -303,16 +303,112 @@
             </fieldset>
           </div>
 
-          <!-- 3. 記録パネル（優先順位1後半〜優先順位2で詳細レイアウト確定後に実装） -->
+          <!-- 3. 記録パネル（Sprint 5 確定仕様: PC 2カラム／狭幅 1カラム縦積み） -->
           <div id="panel-records" class="cn95-tab-panel" role="tabpanel" aria-labelledby="tab-records" hidden>
-            <fieldset class="cn95-groupbox cn95-placeholder-box">
-              <legend class="cn95-icon-inline">
-                <img src="./img/ui-badge.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
-                <span>練習記録・ストリーク・バッジ</span>
-              </legend>
-              <p class="mb-2">連続日数・ヒートマップ・累計練習時間は優先順位1後半（Sprint 5）、バッジ一覧・最大BPM履歴は優先順位2で実装します。</p>
-              <p class="mb-0 text-muted small">※記録画面の詳細レイアウトは着手前に確認して確定します。</p>
-            </fieldset>
+            <div class="cn95-records-grid">
+              <!-- 左カラム（統計カード） -->
+              <div class="cn95-records-col-stats">
+                <fieldset class="cn95-groupbox">
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-streak.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>連続記録・練習統計</span>
+                  </legend>
+
+                  <!-- 現在の連続日数（大きく強調表示） -->
+                  <div class="cn95-streak-hero cn95-sunken">
+                    <span class="cn95-streak-hero-label cn95-icon-inline">
+                      <img src="./img/ui-streak.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                      <span>現在の連続日数</span>
+                    </span>
+                    <strong class="cn95-streak-hero-value" id="records-current-streak">0日</strong>
+                  </div>
+
+                  <!-- サブ統計（過去最長・累計・今日） -->
+                  <div class="cn95-records-stats-list">
+                    <div class="cn95-summary-item cn95-sunken">
+                      <span class="cn95-summary-label cn95-icon-inline">
+                        <img src="./img/ui-streak.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>過去最長連続日数</span>
+                      </span>
+                      <strong class="cn95-summary-value" id="records-longest-streak">0日</strong>
+                    </div>
+                    <div class="cn95-summary-item cn95-sunken">
+                      <span class="cn95-summary-label cn95-icon-inline">
+                        <img src="./img/ui-clock.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>累計練習時間</span>
+                      </span>
+                      <strong class="cn95-summary-value" id="records-total-time">0秒</strong>
+                    </div>
+                    <div class="cn95-summary-item cn95-sunken">
+                      <span class="cn95-summary-label cn95-icon-inline">
+                        <img src="./img/ui-clock.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>今日の練習時間</span>
+                      </span>
+                      <strong class="cn95-summary-value" id="records-today-time">0秒</strong>
+                    </div>
+                  </div>
+
+                  <p class="cn95-records-note">
+                    ※ 1日 5分0秒 以上の練習で連続記録にカウント（毎日朝 4:00 JST 切替）。
+                  </p>
+                </fieldset>
+              </div>
+
+              <!-- 右カラム（月単位ヒートマップ） -->
+              <div class="cn95-records-col-heatmap">
+                <fieldset class="cn95-groupbox">
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-records.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>練習カレンダー（ヒートマップ）</span>
+                  </legend>
+
+                  <!-- 月切替ヘッダー -->
+                  <div class="cn95-heatmap-header">
+                    <div class="cn95-heatmap-nav">
+                      <button type="button" id="btn-heatmap-prev" class="btn btn-primary cn95-heatmap-nav-btn" aria-label="前月へ">◀ 前月</button>
+                      <strong id="heatmap-month-label" class="cn95-heatmap-month-label" aria-live="polite">----年--月</strong>
+                      <button type="button" id="btn-heatmap-next" class="btn btn-primary cn95-heatmap-nav-btn" aria-label="次月へ">次月 ▶</button>
+                    </div>
+                    <button type="button" id="btn-heatmap-today" class="btn btn-primary cn95-heatmap-today-btn">今月</button>
+                  </div>
+
+                  <!-- 曜日ヘッダー（日曜〜土曜） -->
+                  <div class="cn95-heatmap-weekdays" aria-hidden="true">
+                    <span class="is-sun">日</span>
+                    <span>月</span>
+                    <span>火</span>
+                    <span>水</span>
+                    <span>木</span>
+                    <span>金</span>
+                    <span class="is-sat">土</span>
+                  </div>
+
+                  <!-- 7列カレンダーグリッド -->
+                  <div id="heatmap-grid" class="cn95-heatmap-grid" role="grid" aria-label="月別練習ヒートマップ"></div>
+
+                  <!-- 5段階の濃淡凡例 -->
+                  <div class="cn95-heatmap-legend" aria-label="ヒートマップ凡例">
+                    <span class="cn95-legend-item"><span class="cn95-legend-swatch is-level-0"></span>未練習</span>
+                    <span class="cn95-legend-item"><span class="cn95-legend-swatch is-level-1"></span>5分未満</span>
+                    <span class="cn95-legend-item"><span class="cn95-legend-swatch is-level-2"></span>5分〜</span>
+                    <span class="cn95-legend-item"><span class="cn95-legend-swatch is-level-3"></span>15分〜</span>
+                    <span class="cn95-legend-item"><span class="cn95-legend-swatch is-level-4"></span>30分〜</span>
+                  </div>
+
+                  <!-- 読み込み中／オフライン等の控えめな状態表示 -->
+                  <p id="heatmap-status" class="cn95-heatmap-status" aria-live="polite" hidden></p>
+
+                  <!-- 下部：選択日の詳細表示欄（タップ／クリック対応） -->
+                  <div id="heatmap-day-detail" class="cn95-heatmap-detail cn95-sunken" aria-live="polite">
+                    <div class="cn95-heatmap-detail-row">
+                      <strong id="heatmap-detail-date" class="cn95-heatmap-detail-date">----/--/--</strong>
+                      <strong id="heatmap-detail-duration" class="cn95-heatmap-detail-duration">0秒</strong>
+                    </div>
+                    <div id="heatmap-detail-streak" class="cn95-heatmap-detail-streak">日付を選択してください。</div>
+                  </div>
+                </fieldset>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -392,7 +488,7 @@
     </div>
 
     <div class="cn95-taskbar-tray cn95-sunken">
-      <span class="cn95-tray-stats" id="taskbar-practice-stats">今日: 0分 | 連続: 0日</span>
+      <span class="cn95-tray-stats" id="taskbar-practice-stats">今日: 0秒 | 連続: 0日</span>
       <span class="cn95-tray-clock cn95-icon-inline">
         <img src="./img/ui-clock.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
         <span id="taskbar-clock">--:--</span>

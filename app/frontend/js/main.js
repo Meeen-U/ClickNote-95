@@ -5,12 +5,21 @@
 
 import { initShell } from './ui/shell.js';
 import { initMainScreen } from './ui/main-screen.js';
+import { initRecordsScreen } from './ui/records-screen.js';
 import { initAuthDialog } from './ui/auth-dialog.js';
 import { initPracticeTracker } from './practice/practice-tracker.js';
 
 document.addEventListener('DOMContentLoaded', () => {
-  initShell();
   const practiceTracker = initPracticeTracker();
+  const recordsScreen = initRecordsScreen({ practiceTracker });
+
+  initShell({
+    onScreenChange: (screenKey) => {
+      if (screenKey === 'records') {
+        recordsScreen.refresh();
+      }
+    },
+  });
 
   initMainScreen({
     onPlaybackStart: ({ sourceType } = {}) => {
@@ -22,8 +31,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   initAuthDialog({
-    onAuthenticated: () => {
-      practiceTracker.syncOnAuthenticated();
+    onAuthenticated: async () => {
+      await practiceTracker.syncOnAuthenticated();
+      await recordsScreen.refresh();
     },
   });
 });
