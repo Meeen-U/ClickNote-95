@@ -50,38 +50,37 @@ export function computeElapsedDurationSec(startedAtMs, endedAtMs) {
 }
 
 /**
- * 練習秒数を画面表示用の分かりやすい日本語フォーマットへ変換する。
- * - 0秒以下 → "0分"
- * - 1〜59秒 → "{n}秒"（練習直後に記録が増えたことがすぐ分かる表示）
- * - 60〜3599秒 → "{m}分"
- * - 3600秒以上 → "{h}時間" または "{h}時間{m}分"
+ * 練習秒数を画面表示用の分かりやすい日本語フォーマットへ変換する（Sprint 5 確定仕様）。
+ * メイン画面・タスクバー・記録画面のすべてで 1 分以上も常に秒まで表示する。
+ * - 0秒以下・非有限値 → "0秒"
+ * - 1〜59秒 → "{s}秒"（例: "45秒"）
+ * - 60〜3599秒 → "{m}分{s}秒"（例: "5分0秒", "5分30秒"）
+ * - 3600秒以上 → "{h}時間{m}分{s}秒"（例: "1時間0分0秒", "1時間20分15秒"）
  *
  * @param {number} totalSec
  * @returns {string}
  */
 export function formatPracticeDuration(totalSec) {
   if (!Number.isFinite(totalSec) || totalSec <= 0) {
-    return '0分';
+    return '0秒';
   }
   const safeSec = Math.floor(totalSec);
   if (safeSec <= 0) {
-    return '0分';
+    return '0秒';
   }
   if (safeSec < 60) {
     return `${safeSec}秒`;
   }
 
+  const seconds = safeSec % 60;
   const totalMinutes = Math.floor(safeSec / 60);
   if (totalMinutes < 60) {
-    return `${totalMinutes}分`;
+    return `${totalMinutes}分${seconds}秒`;
   }
 
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  if (minutes === 0) {
-    return `${hours}時間`;
-  }
-  return `${hours}時間${minutes}分`;
+  return `${hours}時間${minutes}分${seconds}秒`;
 }
 
 /**
@@ -317,6 +316,7 @@ export class PracticeTracker {
     this._flushPromise = null;
     this._needsReflush = false;
     this._boundHandlers = null;
+    this._listeners = new Set();
   }
 
   /**
@@ -572,6 +572,34 @@ export class PracticeTracker {
   }
 
   /**
+   * 現在の状態スナップショット（サマリー・未送信キュー・表示用統計値）を返す。
+   */
+  getSnapshot() {
+    return {
+      summary: this.getSummary(),
+      pendingRecords: this.getPendingRecords(),
+      displayStats: this.getDisplayStats(),
+    };
+  }
+
+  /**
+   * 練習状態の変更通知を購読する（記録画面などの外部 UI 同期用）。
+   * 戻り値の関数を呼ぶと購読を解除できる。
+   *
+   * @param {(snapshot: {summary: object|null, pendingRecords: Array<object>, displayStats: object}) => void} listener
+   * @returns {() => void} unsubscribe 関数
+   */
+  subscribe(listener) {
+    if (typeof listener !== 'function') {
+      return () => {};
+    }
+    this._listeners.add(listener);
+    return () => {
+      this._listeners.delete(listener);
+    };
+  }
+
+  /**
    * 計測中かどうかを返す。
    */
   isTracking() {
@@ -579,33 +607,55 @@ export class PracticeTracker {
   }
 
   /**
-   * メイン画面とタスクバーの練習統計表示を更新する。
+   * メイン画面とタスクバーの練習統計表示を更新し、購読リスナーへ最新スナップショットを通知する。
    */
   render() {
-    if (!this._documentObj) {
-      return;
-    }
-
     const stats = this.getDisplayStats();
 
-    const todayEl = this._documentObj.getElementById('today-practice-time');
-    if (todayEl) {
-      todayEl.textContent = stats.formattedToday;
-      if (stats.pendingCount > 0) {
-        todayEl.title = `未送信の練習記録が ${stats.pendingCount} 件あります（オンライン復帰時に自動送信）`;
-      } else {
-        todayEl.removeAttribute?.('title');
+    if (this._documentObj) {
+      const todayEl = this._documentObj.getElementById('today-practice-time');
+      if (todayEl) {
+        todayEl.textContent = stats.formattedToday;
+        if (stats.pendingCount > 0) {
+          todayEl.title = `未送信の練習記録が ${stats.pendingCount} 件あります（オンライン復帰時に自動送信）`;
+        } else {
+          todayEl.removeAttribute?.('title');
+        }
+      }
+
+      const streakEl = this._documentObj.getElementById('current-streak-days');
+      if (streakEl) {
+        streakEl.textContent = stats.streakText;
+      }
+
+      const taskbarStatsEl = this._documentObj.getElementById('taskbar-practice-stats');
+      if (taskbarStatsEl) {
+        taskbarStatsEl.textContent = stats.taskbarText;
       }
     }
 
-    const streakEl = this._documentObj.getElementById('current-streak-days');
-    if (streakEl) {
-      streakEl.textContent = stats.streakText;
-    }
+    this._notifyListeners(stats);
+  }
 
-    const taskbarStatsEl = this._documentObj.getElementById('taskbar-practice-stats');
-    if (taskbarStatsEl) {
-      taskbarStatsEl.textContent = stats.taskbarText;
+  /**
+   * 登録済みリスナーへ現在のスナップショットを安全に通知する。
+   * @param {object} [precomputedStats]
+   */
+  _notifyListeners(precomputedStats) {
+    if (this._listeners.size === 0) {
+      return;
+    }
+    const snapshot = {
+      summary: this.getSummary(),
+      pendingRecords: this.getPendingRecords(),
+      displayStats: precomputedStats ?? this.getDisplayStats(),
+    };
+    for (const listener of Array.from(this._listeners)) {
+      try {
+        listener(snapshot);
+      } catch {
+        // 個別リスナーの例外で他リスナーやトラッカー本体の更新を止めない
+      }
     }
   }
 

@@ -94,10 +94,11 @@ const MAX_VOLUME_PERCENT = 100;
 const TRAINER_BPM_LOCK_REASON = 'テンポトレーナー再生中は手動BPM変更できません';
 
 export class MainScreen {
-  constructor({ onPlaybackStart = null, onPlaybackStop = null } = {}) {
-    // --- 外部連携コールバック（練習時間トラッカー等） ---
+  constructor({ onPlaybackStart = null, onPlaybackStop = null, onVolumeChange = null } = {}) {
+    // --- 外部連携コールバック（練習時間トラッカー・設定ダイアログ等） ---
     this.onPlaybackStart = typeof onPlaybackStart === 'function' ? onPlaybackStart : null;
     this.onPlaybackStop = typeof onPlaybackStop === 'function' ? onPlaybackStop : null;
+    this.onVolumeChange = typeof onVolumeChange === 'function' ? onVolumeChange : null;
 
     // --- パネル要素（他タブ表示中のショートカット抑止判定にも使用） ---
     this.panelMainEl = document.getElementById('panel-main');
@@ -173,8 +174,11 @@ export class MainScreen {
     this._rafId = null;
     // アニメーションフレームでの不要なDOM書き換えを抑止するための前回値キャッシュ
     this._lastRenderedBpm = null;
+    this._lastPlaybackStatusText = '';
     this._lastTrainerStatusKey = '';
     this._lastMuteStatusKey = '';
+    // カウントイン完了後に本演奏（1小節目1拍目）へ到達したかどうか（練習時間計測の起点判定用）
+    this._hasMainPlaybackStarted = false;
   }
 
   // --- 初期化・イベント登録 ---
@@ -442,11 +446,86 @@ export class MainScreen {
   _bindVolumeEvents() {
     if (this.clickVolumeInput) {
       this.clickVolumeInput.addEventListener('input', () => {
-        const percent = this._readVolumePercent();
-        this.engine.setVolume(percent / 100);
-        this._renderVolume(percent);
+        this.setClickVolumePercent(this._readVolumePercent(), { notify: true });
       });
     }
+  }
+
+  // --- 設定ダイアログ等との外部連携メソッド ---
+
+  /**
+   * 現在のクリック音量（0〜100 の整数％）を返す
+   * @returns {number}
+   */
+  getClickVolumePercent() {
+    return Math.round(this.engine.getVolume() * 100);
+  }
+
+  /**
+   * クリック音量（0〜100 の整数％）を設定し、エンジンおよびメイン画面スライダー・表示を同期する。
+   *
+   * @param {number|string} percent
+   * @param {{ notify?: boolean }} [options]
+   * @returns {number} 反映後の音量（0〜100）
+   */
+  setClickVolumePercent(percent, { notify = false } = {}) {
+    const num = Number(percent);
+    if (!Number.isFinite(num)) {
+      return this.getClickVolumePercent();
+    }
+    const clamped = Math.min(MAX_VOLUME_PERCENT, Math.max(MIN_VOLUME_PERCENT, Math.round(num)));
+    this.engine.setVolume(clamped / 100);
+    if (this.clickVolumeInput) {
+      this.clickVolumeInput.value = String(clamped);
+    }
+    this._renderVolume(clamped);
+    if (notify && this.onVolumeChange) {
+      this.onVolumeChange(clamped);
+    }
+    return clamped;
+  }
+
+  /**
+   * 現在のクリック音種別（'electronic' | 'woodblock' | 'hihat'）を返す
+   * @returns {string}
+   */
+  getClickSound() {
+    return this.engine.getClickSound();
+  }
+
+  /**
+   * クリック音種別を設定する
+   * @param {string} type
+   * @returns {string}
+   */
+  setClickSound(type) {
+    return this.engine.setClickSound(type);
+  }
+
+  /**
+   * 現在のカウントイン小節数（0 | 1 | 2 | 4）を返す
+   * @returns {number}
+   */
+  getCountInBars() {
+    return this.engine.getCountInBars();
+  }
+
+  /**
+   * カウントイン小節数（0 | 1 | 2 | 4）を設定する
+   * @param {number} bars
+   * @returns {number}
+   */
+  setCountInBars(bars) {
+    return this.engine.setCountInBars(bars);
+  }
+
+  /**
+   * 設定ダイアログの「試し鳴らし」用に指定音色を1発鳴らす
+   * @param {string} [type]
+   * @returns {Promise<void>}
+   */
+  previewClickSound(type) {
+    return this.engine.playPreviewClick(type);
   }
 
   /**
@@ -470,6 +549,9 @@ export class MainScreen {
 
     // 再生中の場合は音声と描画ループを止め、拍インジケーター・小節数・トレーナー／消音小節待機表示・操作ロックを戻す
     if (this.engine.isPlaying) {
+      const shouldNotifyStop = this._hasMainPlaybackStarted;
+      this._hasMainPlaybackStarted = false;
+
       this.engine.stop();
       this._stopVisualSyncLoop();
       this.updateBeatIndicator(null, 1);
@@ -478,7 +560,7 @@ export class MainScreen {
       this._syncTrainerControls();
       this._syncMuteBarsControls();
       this._syncPlaybackLocks();
-      if (this.onPlaybackStop) {
+      if (shouldNotifyStop && this.onPlaybackStop) {
         this.onPlaybackStop({ reason: 'manual', completed: true });
       }
       return;
@@ -490,6 +572,7 @@ export class MainScreen {
     this._commitMuteBarsInputs();
 
     // 停止中の場合は AudioContext の起動を待ってから描画同期ループとUI表示を開始する
+    this._hasMainPlaybackStarted = false;
     this._isTransitioning = true;
     try {
       await this.engine.start();
@@ -502,9 +585,21 @@ export class MainScreen {
       this._syncPlaybackLocks();
 
       if (this.engine.isPlaying) {
+        if (this.engine.isInCountIn) {
+          this.updateBeatIndicator(null, 0, {
+            isCountIn: true,
+            countInBar: this.engine.currentCountInBar ?? 1,
+            countInTotalBars: this.engine.getCountInBars(),
+          });
+        }
         this._startVisualSyncLoop();
-        if (this.onPlaybackStart) {
-          this.onPlaybackStart({ sourceType: 'FREE' });
+        // カウントインなしの場合は再生開始直後に本演奏計測を開始する。
+        // カウントインありの場合は本演奏 1小節目 1拍目（isMainStartBeat）到達時に計測を開始する。
+        if (this.engine.getCountInBars() === 0) {
+          this._hasMainPlaybackStarted = true;
+          if (this.onPlaybackStart) {
+            this.onPlaybackStart({ sourceType: 'FREE' });
+          }
         }
       } else {
         this._stopVisualSyncLoop();
@@ -520,9 +615,12 @@ export class MainScreen {
    *
    * @param {number|null} activeBeat 現在点灯させる拍番号（1始まり）、消灯時は null
    * @param {number} bar 表示する小節番号（1始まり）
+   * @param {{ isCountIn?: boolean, countInBar?: number|null, countInTotalBars?: number }} [countInInfo]
    */
-  updateBeatIndicator(activeBeat, bar) {
-    const effectiveBeat = (activeBeat !== null && !this.engine.isCurrentBarMuted())
+  updateBeatIndicator(activeBeat, bar, countInInfo = {}) {
+    const inCountIn = Boolean(countInInfo.isCountIn)
+      || (this.engine.isPlaying && this.engine.isInCountIn);
+    const effectiveBeat = (activeBeat !== null && (inCountIn || !this.engine.isCurrentBarMuted()))
       ? activeBeat
       : null;
 
@@ -537,7 +635,13 @@ export class MainScreen {
     }
 
     if (this.barCounterEl) {
-      this.barCounterEl.textContent = `小節: ${bar}`;
+      if (inCountIn) {
+        const cBar = countInInfo.countInBar ?? this.engine.currentCountInBar ?? 1;
+        const cTotal = countInInfo.countInTotalBars || this.engine.getCountInBars() || 1;
+        this.barCounterEl.textContent = `カウントイン (${cBar}/${cTotal})`;
+      } else {
+        this.barCounterEl.textContent = `小節: ${bar}`;
+      }
     }
   }
 
@@ -572,6 +676,8 @@ export class MainScreen {
 
     // 1. テンポトレーナーが最終段階を鳴らし切って完走自動停止した場合の終了同期処理
     if (!this.engine.isPlaying) {
+      const shouldNotifyStop = this._hasMainPlaybackStarted;
+      this._hasMainPlaybackStarted = false;
       this._rafId = null;
       this.updateBeatIndicator(null, 1);
       this._renderPlayButton();
@@ -579,25 +685,39 @@ export class MainScreen {
       this._syncTrainerControls();
       this._syncMuteBarsControls();
       this._syncPlaybackLocks();
-      if (this.onPlaybackStop) {
+      if (shouldNotifyStop && this.onPlaybackStop) {
         this.onPlaybackStop({ reason: 'trainer_completed', completed: true });
       }
       return;
     }
 
-    // 2. 小節頭での自動昇速によりエンジンの現在BPMが変化していたらメインBPM表示一式を即時同期する
+    // 1.5 カウントイン完了後の本演奏 1小節目 1拍目に到達した瞬間に練習時間計測を開始する
+    if (!this._hasMainPlaybackStarted && dueBeats.some((ev) => ev.isMainStartBeat === true)) {
+      this._hasMainPlaybackStarted = true;
+      if (this.onPlaybackStart) {
+        this.onPlaybackStart({ sourceType: 'FREE' });
+      }
+    }
+
+    // 2. 小節頭での自動昇速やカウントイン→本演奏切替をBPM表示・ステータスバーへ即時同期する
     if (this.engine.getBpm() !== this._lastRenderedBpm) {
       this._syncBpmDisplays();
+    } else if (this._getPlaybackStatusText() !== this._lastPlaybackStatusText) {
+      this._renderStatusBar();
     }
 
     // 3. 残り小節・残り秒カウントダウンを含むトレーナー状態バッジ、および消音小節の2箇所の状態表示を最新化する
     this._renderTrainerStatus();
     this._renderMuteBarsStatus();
 
-    // 4. 到達した最新の拍・小節番号を拍インジケーターへ反映する（無音小節中は内部で全拍消灯される）
+    // 4. 到達した最新の拍・小節番号（またはカウントイン進捗）を拍インジケーターへ反映する
     if (dueBeats.length > 0) {
       const latest = dueBeats[dueBeats.length - 1];
-      this.updateBeatIndicator(latest.beat, latest.bar);
+      this.updateBeatIndicator(latest.beat, latest.bar, {
+        isCountIn: latest.isCountIn,
+        countInBar: latest.countInBar,
+        countInTotalBars: latest.countInTotalBars,
+      });
     }
 
     // 次の描画フレームを予約する
@@ -698,6 +818,11 @@ export class MainScreen {
    * @param {KeyboardEvent} event
    */
   _handleKeyDown(event) {
+    // ログオンダイアログ・設定ダイアログ等のモーダル表示中はメイン画面ショートカットを無効化する
+    if (this._isAnyModalOpen()) {
+      return;
+    }
+
     // メイン画面以外のタブ（「練習メニュー」「記録」）表示中はメイン画面用の操作を発火させない
     if (!this._isMainPanelVisible()) {
       return;
@@ -763,6 +888,17 @@ export class MainScreen {
   _isMainPanelVisible() {
     // テスト環境等で #panel-main が存在しない場合は表示扱いとする
     return !this.panelMainEl || !this.panelMainEl.hidden;
+  }
+
+  /**
+   * いずれかのモーダルダイアログ（ログオン／設定など）が現在表示中かどうかを判定する。
+   * @returns {boolean}
+   */
+  _isAnyModalOpen() {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
+      return false;
+    }
+    return Boolean(document.querySelector('.cn95-modal-overlay:not([hidden])'));
   }
 
   /**
@@ -872,11 +1008,24 @@ export class MainScreen {
   }
 
   /**
-   * ウィンドウ最下部ステータスバーの再生状態（「再生中」／「停止中」）とBPM表示を更新する
+   * ステータスバー用の再生状態テキストを返す（「停止中」／「カウントイン中」／「再生中」）
+   * @returns {string}
+   */
+  _getPlaybackStatusText() {
+    if (!this.engine.isPlaying) {
+      return '停止中';
+    }
+    return this.engine.isInCountIn ? 'カウントイン中' : '再生中';
+  }
+
+  /**
+   * ウィンドウ最下部ステータスバーの再生状態（「再生中」／「カウントイン中」／「停止中」）とBPM表示を更新する
    */
   _renderStatusBar() {
+    const playbackText = this._getPlaybackStatusText();
+    this._lastPlaybackStatusText = playbackText;
     if (this.statusPlaybackEl) {
-      this.statusPlaybackEl.textContent = this.engine.isPlaying ? '再生中' : '停止中';
+      this.statusPlaybackEl.textContent = playbackText;
     }
     if (this.statusBpmEl) {
       this.statusBpmEl.textContent = `${this.engine.getBpm()} BPM`;

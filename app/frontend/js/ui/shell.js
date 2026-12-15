@@ -8,16 +8,26 @@ const SCREEN_LABELS = {
   records: '記録',
 };
 
-export function initShell() {
+/**
+ * ウィンドウシェルを初期化する。
+ *
+ * @param {object} [options]
+ * @param {(screenKey: string) => void} [options.onScreenChange] 画面切替時に呼ばれるコールバック
+ * @returns {{ switchScreen: (screenKey: string) => void, getCurrentScreen: () => string }}
+ */
+export function initShell({ onScreenChange } = {}) {
   const titleScreenEl = document.getElementById('window-title-screen');
   const startBtn = document.getElementById('btn-start');
   const startMenu = document.getElementById('start-menu');
   const clockEl = document.getElementById('taskbar-clock');
+  let currentScreen = 'main';
 
   const switchScreen = (screenKey) => {
     if (!SCREEN_LABELS[screenKey]) {
       return;
     }
+
+    currentScreen = screenKey;
 
     // パネル表示切替
     for (const key of Object.keys(SCREEN_LABELS)) {
@@ -46,6 +56,7 @@ export function initShell() {
     }
 
     closeStartMenu();
+    onScreenChange?.(screenKey);
   };
 
   const closeStartMenu = () => {
@@ -100,4 +111,10 @@ export function initShell() {
 
   updateClock();
   window.setInterval(updateClock, 15000);
+
+  return {
+    switchScreen,
+    getCurrentScreen: () => currentScreen,
+    closeStartMenu,
+  };
 }

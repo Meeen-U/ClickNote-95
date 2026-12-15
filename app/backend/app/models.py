@@ -37,3 +37,18 @@ class PracticeRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
+
+
+class UserSettings(Base):
+    """ユーザー設定テーブル（USER_SETTINGS）。"""
+
+    __tablename__ = "user_settings"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    click_sound: Mapped[str] = mapped_column(String(32), nullable=False, default="electronic")
+    click_volume: Mapped[int] = mapped_column(Integer, nullable=False, default=80)
+    drum_volume: Mapped[int] = mapped_column(Integer, nullable=False, default=80)
+    count_in_bars: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
