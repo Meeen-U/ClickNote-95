@@ -1,5 +1,6 @@
 """練習時間の記録・集計・連続日数（ストリーク）算出ロジック。"""
 
+import calendar
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 
@@ -8,7 +9,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import PracticeRecord
-from app.schemas import PracticeRecordCreate, PracticeSummaryResponse
+from app.schemas import (
+    DailyPracticeItem,
+    MonthlyPracticeResponse,
+    PracticeRecordCreate,
+    PracticeSummaryResponse,
+)
 
 JST = timezone(timedelta(hours=9))
 DAY_RESET_HOUR = 4
@@ -114,6 +120,55 @@ def get_practice_summary(
         longest_streak_days=longest_streak_days,
         total_duration_sec=total_duration_sec,
         streak_threshold_sec=STREAK_THRESHOLD_SEC,
+    )
+
+
+def get_monthly_practice_daily(
+    db: Session,
+    user_id: str,
+    year: int,
+    month: int,
+    now: datetime | None = None,
+) -> MonthlyPracticeResponse:
+    """指定年月の 1 日〜末日までの日別練習時間（ヒートマップ用）を集計する。"""
+    _, last_day = calendar.monthrange(year, month)
+    first_date = date(year, month, 1)
+    last_date = date(year, month, last_day)
+    today_date = resolve_practiced_date(now)
+
+    stmt = (
+        select(
+            PracticeRecord.practiced_date,
+            func.sum(PracticeRecord.duration_sec),
+        )
+        .where(
+            PracticeRecord.user_id == user_id,
+            PracticeRecord.practiced_date >= first_date,
+            PracticeRecord.practiced_date <= last_date,
+        )
+        .group_by(PracticeRecord.practiced_date)
+    )
+    rows = db.execute(stmt).all()
+    daily_totals: dict[date, int] = {row[0]: int(row[1]) for row in rows if row[1] is not None}
+
+    days: list[DailyPracticeItem] = []
+    for day_num in range(1, last_day + 1):
+        target_date = date(year, month, day_num)
+        duration_sec = daily_totals.get(target_date, 0)
+        days.append(
+            DailyPracticeItem(
+                date=target_date,
+                duration_sec=duration_sec,
+                streak_qualified=duration_sec >= STREAK_THRESHOLD_SEC,
+            )
+        )
+
+    return MonthlyPracticeResponse(
+        year=year,
+        month=month,
+        today_date=today_date,
+        streak_threshold_sec=STREAK_THRESHOLD_SEC,
+        days=days,
     )
 
 

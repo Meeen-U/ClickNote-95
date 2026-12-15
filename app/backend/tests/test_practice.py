@@ -97,6 +97,9 @@ def test_practice_endpoints_require_authentication(client: TestClient) -> None:
     res_get = client.get("/api/practice/summary")
     assert res_get.status_code == 401
 
+    res_daily = client.get("/api/practice/daily", params={"year": 2026, "month": 12})
+    assert res_daily.status_code == 401
+
 
 def test_post_practice_record_create_and_idempotency(client: TestClient) -> None:
     _login(client)
@@ -330,3 +333,201 @@ def test_post_practice_record_idempotency_preserves_original_duration(client: Te
     assert body2["record"]["duration_sec"] == 100
     assert body2["summary"]["today_duration_sec"] == 100
     assert body2["summary"]["total_duration_sec"] == 100
+
+
+def test_get_practice_daily_returns_all_days_and_aggregates(client: TestClient) -> None:
+    """指定年月の1日〜末日まで全日返却され、同日合算と300秒達成フラグが正しく算出されること。"""
+    _login(client)
+
+    with client.app.state.session_factory() as db:
+        db.add_all(
+            [
+                # 12月1日: 100秒 + 199秒 = 299秒（未達）
+                PracticeRecord(
+                    user_id="owner",
+                    client_session_id="daily-dec01-a",
+                    practiced_date=date(2026, 12, 1),
+                    duration_sec=100,
+                ),
+                PracticeRecord(
+                    user_id="owner",
+                    client_session_id="daily-dec01-b",
+                    practiced_date=date(2026, 12, 1),
+                    duration_sec=199,
+                ),
+                # 12月15日: 300秒（達成境界）
+                PracticeRecord(
+                    user_id="owner",
+                    client_session_id="daily-dec15",
+                    practiced_date=date(2026, 12, 15),
+                    duration_sec=300,
+                ),
+                # 12月31日: 930秒（達成）
+                PracticeRecord(
+                    user_id="owner",
+                    client_session_id="daily-dec31",
+                    practiced_date=date(2026, 12, 31),
+                    duration_sec=930,
+                ),
+                # 対象月外（11月30日・翌年1月1日）は含まれない
+                PracticeRecord(
+                    user_id="owner",
+                    client_session_id="daily-nov30",
+                    practiced_date=date(2026, 11, 30),
+                    duration_sec=600,
+                ),
+                PracticeRecord(
+                    user_id="owner",
+                    client_session_id="daily-jan01",
+                    practiced_date=date(2027, 1, 1),
+                    duration_sec=600,
+                ),
+            ]
+        )
+        db.commit()
+
+    res = client.get("/api/practice/daily", params={"year": 2026, "month": 12})
+    assert res.status_code == 200
+    body = res.json()
+
+    assert body["year"] == 2026
+    assert body["month"] == 12
+    assert body["today_date"] == resolve_practiced_date().isoformat()
+    assert body["streak_threshold_sec"] == STREAK_THRESHOLD_SEC
+    assert len(body["days"]) == 31
+
+    # 昇順に 12/01 〜 12/31 が並んでいること
+    assert body["days"][0] == {
+        "date": "2026-12-01",
+        "duration_sec": 299,
+        "streak_qualified": False,
+    }
+    assert body["days"][1] == {
+        "date": "2026-12-02",
+        "duration_sec": 0,
+        "streak_qualified": False,
+    }
+    assert body["days"][14] == {
+        "date": "2026-12-15",
+        "duration_sec": 300,
+        "streak_qualified": True,
+    }
+    assert body["days"][30] == {
+        "date": "2026-12-31",
+        "duration_sec": 930,
+        "streak_qualified": True,
+    }
+
+
+def test_get_practice_daily_leap_year_and_non_leap_year_february(client: TestClient) -> None:
+    """閏年2月は29日分、平年2月は28日分が返却されること。"""
+    _login(client)
+
+    res_leap = client.get("/api/practice/daily", params={"year": 2024, "month": 2})
+    assert res_leap.status_code == 200
+    leap_days = res_leap.json()["days"]
+    assert len(leap_days) == 29
+    assert leap_days[0]["date"] == "2024-02-01"
+    assert leap_days[-1]["date"] == "2024-02-29"
+
+    res_common = client.get("/api/practice/daily", params={"year": 2026, "month": 2})
+    assert res_common.status_code == 200
+    common_days = res_common.json()["days"]
+    assert len(common_days) == 28
+    assert common_days[0]["date"] == "2026-02-01"
+    assert common_days[-1]["date"] == "2026-02-28"
+
+
+def test_get_practice_daily_jst_4am_month_boundary(client: TestClient) -> None:
+    """月初 JST 03:59:59 は前月末日、JST 04:00:00 は当月1日として日別集計されること。"""
+    _login(client)
+
+    res_prev = client.post(
+        "/api/practice/records",
+        json={
+            "client_session_id": "month-boundary-before",
+            "duration_sec": 300,
+            "recorded_at": "2026-12-01T03:59:59+09:00",
+        },
+    )
+    assert res_prev.status_code == 201
+
+    res_curr = client.post(
+        "/api/practice/records",
+        json={
+            "client_session_id": "month-boundary-at",
+            "duration_sec": 180,
+            "recorded_at": "2026-12-01T04:00:00+09:00",
+        },
+    )
+    assert res_curr.status_code == 201
+
+    res_nov = client.get("/api/practice/daily", params={"year": 2026, "month": 11})
+    assert res_nov.status_code == 200
+    nov_days = res_nov.json()["days"]
+    assert len(nov_days) == 30
+    assert nov_days[-1] == {
+        "date": "2026-11-30",
+        "duration_sec": 300,
+        "streak_qualified": True,
+    }
+
+    res_dec = client.get("/api/practice/daily", params={"year": 2026, "month": 12})
+    assert res_dec.status_code == 200
+    dec_days = res_dec.json()["days"]
+    assert dec_days[0] == {
+        "date": "2026-12-01",
+        "duration_sec": 180,
+        "streak_qualified": False,
+    }
+
+
+def test_get_practice_daily_scopes_to_current_user(client: TestClient) -> None:
+    """日別集計 API がログインユーザーのレコードのみを集計し他ユーザーと分離すること。"""
+    _login(client)
+
+    with client.app.state.session_factory() as db:
+        db.add_all(
+            [
+                PracticeRecord(
+                    user_id="owner",
+                    client_session_id="daily-owner-rec",
+                    practiced_date=date(2026, 12, 10),
+                    duration_sec=120,
+                ),
+                PracticeRecord(
+                    user_id="other-user",
+                    client_session_id="daily-other-rec",
+                    practiced_date=date(2026, 12, 10),
+                    duration_sec=900,
+                ),
+            ]
+        )
+        db.commit()
+
+    res = client.get("/api/practice/daily", params={"year": 2026, "month": 12})
+    assert res.status_code == 200
+    day10 = res.json()["days"][9]
+    assert day10 == {
+        "date": "2026-12-10",
+        "duration_sec": 120,
+        "streak_qualified": False,
+    }
+
+
+def test_get_practice_daily_validation_errors(client: TestClient) -> None:
+    """year / month の範囲外およびパラメータ欠損時に 422 を返すこと。"""
+    _login(client)
+
+    invalid_params_list = [
+        {"year": 1999, "month": 12},
+        {"year": 2101, "month": 1},
+        {"year": 2026, "month": 0},
+        {"year": 2026, "month": 13},
+        {"year": 2026},
+        {"month": 12},
+        {},
+    ]
+    for params in invalid_params_list:
+        res = client.get("/api/practice/daily", params=params)
+        assert res.status_code == 422, f"params={params} expected 422, got {res.status_code}"

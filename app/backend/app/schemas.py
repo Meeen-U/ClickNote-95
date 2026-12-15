@@ -1,6 +1,6 @@
 """FastAPI リクエスト／レスポンスの Pydantic スキーマ定義。"""
 
-from datetime import date, datetime
+from datetime import date as DateType, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,7 +36,7 @@ class PracticeRecordOut(BaseModel):
 
     record_id: str
     client_session_id: str
-    practiced_date: date
+    practiced_date: DateType
     duration_sec: int
     source_type: str
     completed: bool
@@ -44,7 +44,7 @@ class PracticeRecordOut(BaseModel):
 
 
 class PracticeSummaryResponse(BaseModel):
-    today_date: date
+    today_date: DateType
     today_duration_sec: int
     current_streak_days: int
     longest_streak_days: int
@@ -56,3 +56,22 @@ class PracticeRecordCreateResponse(BaseModel):
     record: PracticeRecordOut
     duplicate: bool
     summary: PracticeSummaryResponse
+
+
+class DailyPracticeItem(BaseModel):
+    """ヒートマップ用の日別練習集計 1 日分。"""
+
+    date: DateType
+    duration_sec: int
+    streak_qualified: bool
+
+
+class MonthlyPracticeResponse(BaseModel):
+    """月別の日次練習集計レスポンス。"""
+
+    year: int
+    month: int
+    today_date: DateType
+    streak_threshold_sec: int
+    days: list[DailyPracticeItem]
+
