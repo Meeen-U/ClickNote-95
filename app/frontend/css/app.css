@@ -801,7 +801,7 @@ body.cn95-desktop {
 }
 
 .cn95-heatmap-cell.is-today {
-  box-shadow: inset 0 0 0 2px #000080;
+  box-shadow: inset 0 0 0 2px #000080, inset 0 0 0 3px #ffffff;
 }
 
 .cn95-heatmap-cell.is-selected {
@@ -809,8 +809,7 @@ body.cn95-desktop {
   border-left: 2px solid var(--cn95-border-darker);
   border-right: 2px solid var(--cn95-border-light);
   border-bottom: 2px solid var(--cn95-border-light);
-  outline: 2px solid #000080;
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px #ffd60a, inset 0 0 0 3px #000080;
 }
 
 .cn95-heatmap-cell:focus-visible {
