@@ -58,6 +58,14 @@ export const MIN_SWING = 0;
 export const MAX_SWING = 100;
 export const DEFAULT_SWING = 0;
 
+// クリック音種別の定義と初期値（Sprint 5 確定仕様）
+export const CLICK_SOUNDS = Object.freeze(['electronic', 'woodblock', 'hihat']);
+export const DEFAULT_CLICK_SOUND = 'electronic';
+
+// カウントイン小節数の許可値と初期値（Sprint 5 確定仕様）
+export const VALID_COUNT_IN_BARS = Object.freeze([0, 1, 2, 4]);
+export const DEFAULT_COUNT_IN_BARS = 0;
+
 // 有効な細分モード一覧
 const VALID_SUBDIVISIONS = new Set(['quarter', 'eighth', 'sixteenth', 'triplet']);
 
@@ -66,7 +74,7 @@ const SCHEDULE_INTERVAL_MS = 25; // スケジューラーを回す間隔（ミ�
 const LOOKAHEAD_SEC = 0.1;       // 何秒先までのクリックを予約するか（0.1秒＝100ms）
 const START_OFFSET_SEC = 0.03;   // 再生開始直後の1拍目が過去時刻にならないための安全マージン（秒）
 
-// クリック合成音の音色定数（ベースの低音帯域と被らない中高域に設定）
+// クリック合成音の音色定数（electronic: ベースの低音帯域と被らない中高域）
 const ACCENT_FREQ_HZ = 1200;       // アクセント拍頭の周波数
 const NORMAL_FREQ_HZ = 800;        // 通常拍頭の周波数
 const SUBDIVISION_FREQ_HZ = 600;   // 細分ウラ音の周波数（拍頭より低く控えめにする）
@@ -75,6 +83,24 @@ const NORMAL_PEAK_GAIN = 0.68;     // 通常拍頭のピーク音量
 const SUBDIVISION_PEAK_GAIN = 0.34; // 細分ウラ音のピーク音量
 const CLICK_ATTACK_SEC = 0.002;    // 立ち上がり時間（プチッというノイズを防ぐ2msのアタック）
 const CLICK_RELEASE_SEC = 0.038;   // 減衰時間（歯切れよく消える38msのリリース）
+
+// ウッドブロック風クリック音のパラメータ（短いピッチ減衰を持つ共鳴打音）
+const WOODBLOCK_PARAMS = Object.freeze({
+  accent: Object.freeze({ startFreqHz: 1050, endFreqHz: 780, peakGain: 1.0, releaseSec: 0.052 }),
+  normal: Object.freeze({ startFreqHz: 760, endFreqHz: 560, peakGain: 0.72, releaseSec: 0.045 }),
+  subdivision: Object.freeze({ startFreqHz: 580, endFreqHz: 440, peakGain: 0.38, releaseSec: 0.035 }),
+});
+const WOODBLOCK_ATTACK_SEC = 0.0015;
+const WOODBLOCK_PITCH_DECAY_SEC = 0.024;
+
+// ハイハット風クリック音のパラメータ（ホワイトノイズ＋ハイパスフィルタによる短い打音）
+const HIHAT_PARAMS = Object.freeze({
+  accent: Object.freeze({ cutoffHz: 7500, peakGain: 0.95, releaseSec: 0.055, fallbackFreqHz: 4200 }),
+  normal: Object.freeze({ cutoffHz: 8500, peakGain: 0.62, releaseSec: 0.035, fallbackFreqHz: 3600 }),
+  subdivision: Object.freeze({ cutoffHz: 9500, peakGain: 0.32, releaseSec: 0.022, fallbackFreqHz: 3000 }),
+});
+const HIHAT_ATTACK_SEC = 0.0015;
+const HIHAT_NOISE_BUFFER_SEC = 0.08;
 
 /**
  * 入力されたBPM値を検証し、整数に丸めたうえで許容範囲（20〜300）に収める。
@@ -109,6 +135,36 @@ export function clampSwing(value) {
   }
   const rounded = Math.round(num);
   return Math.min(MAX_SWING, Math.max(MIN_SWING, rounded));
+}
+
+/**
+ * クリック音種別を検証し、未対応の値であればデフォルト（'electronic'）へ正規化する。
+ *
+ * @param {unknown} value
+ * @returns {'electronic'|'woodblock'|'hihat'}
+ */
+export function normalizeClickSound(value) {
+  if (typeof value === 'string' && CLICK_SOUNDS.includes(value)) {
+    return value;
+  }
+  return DEFAULT_CLICK_SOUND;
+}
+
+/**
+ * カウントイン小節数を検証し、許可値（0 | 1 | 2 | 4）以外であればデフォルト（0）へ正規化する。
+ *
+ * @param {unknown} value
+ * @returns {0|1|2|4}
+ */
+export function normalizeCountInBars(value) {
+  if (value === null || value === '' || typeof value === 'boolean') {
+    return DEFAULT_COUNT_IN_BARS;
+  }
+  const num = Number(value);
+  if (Number.isInteger(num) && VALID_COUNT_IN_BARS.includes(num)) {
+    return num;
+  }
+  return DEFAULT_COUNT_IN_BARS;
 }
 
 /**
@@ -227,6 +283,8 @@ export class MetronomeEngine {
    * @param {object} [options]
    * @param {number} [options.bpm=120] 初期BPM（20〜300）
    * @param {number} [options.volume=0.8] 初期クリック音量（0.0〜1.0）
+   * @param {string} [options.clickSound='electronic'] クリック音種別（'electronic' | 'woodblock' | 'hihat'）
+   * @param {number} [options.countInBars=0] カウントイン小節数（0 | 1 | 2 | 4）
    * @param {string} [options.timeSignature='4/4'] 初期拍子（'2/4' | '3/4' | '4/4' | '5/4' | '6/8' | '7/8'）
    * @param {number} [options.beatsPerBar] 後方互換用（timeSignature 未指定時のみ参照）
    * @param {number[]} [options.accentBeats] アクセントを付ける拍番号（1始まり、空配列で全拍OFF）
@@ -239,6 +297,8 @@ export class MetronomeEngine {
     // Web Audio API のコンテキストと全体音量ノード（初回再生時に生成）
     this.audioContext = null;
     this.masterGain = null;
+    this._noiseBuffer = null;
+    this._noiseBufferContext = null;
 
     // 拍子設定の初期化（後方互換のため timeSignature 未指定かつ beatsPerBar 指定時も維持する）
     const hasValidTimeSig = typeof options.timeSignature === 'string'
@@ -265,6 +325,8 @@ export class MetronomeEngine {
     // 演奏設定パラメータ
     this.currentBpm = clampBpm(options.bpm) ?? DEFAULT_BPM;
     this.volume = this._clampVolume(options.volume ?? 0.8);
+    this.clickSound = normalizeClickSound(options.clickSound);
+    this.countInBars = normalizeCountInBars(options.countInBars);
     this.accentBeats = new Set();
     if (Array.isArray(options.accentBeats)) {
       this.setAccentBeats(options.accentBeats);
@@ -293,11 +355,17 @@ export class MetronomeEngine {
     this.isPlaying = false;
     this.currentBar = 1;
     this.currentBeat = 1;
+    this.isInCountIn = false;
+    this.currentCountInBar = null;
 
     // スケジューラー内部の次回予約用ポインタと管理キュー
     this._nextNoteTime = 0;      // 次に予約する拍の発音予定時刻（AudioContext秒）
-    this._nextBar = 1;           // 次に予約する小節番号
+    this._nextBar = 1;           // 次に予約する本演奏の小節番号
     this._nextBeat = 1;          // 次に予約する拍番号
+    this._activeCountInTotalBars = 0; // 今回の再生セッションで適用するカウントイン小節数
+    this._nextIsCountIn = false; // 次に予約する拍がカウントイン区間かどうか
+    this._nextCountInBar = 0;    // 次に予約するカウントイン小節番号（1始まり）
+    this._trainerSessionStarted = false; // テンポトレーナーが本演奏開始時刻で起動済みか
     this._timerId = null;        // setInterval のタイマーID
     this._activeNodes = new Set(); // 停止時に即キャンセルできるよう保持する発音中／予約済みノード
     this._scheduledBeats = [];   // 画面の拍インジケーター同期用の予約済み拍キュー（拍頭のみ）
@@ -312,7 +380,8 @@ export class MetronomeEngine {
   }
 
   /**
-   * クリック再生を開始する（カウントインなし・即1小節目1拍目から開始）
+   * クリック再生を開始する。
+   * countInBars > 0 の場合は指定小節数のカウントインを鳴らした直後に本演奏 1小節目 1拍目へ移行する。
    * @returns {Promise<void>}
    */
   async start() {
@@ -333,11 +402,23 @@ export class MetronomeEngine {
       return;
     }
 
-    // 小節・拍カウンタを1小節目1拍目に初期化し、初回クリック時刻を設定する
+    // 小節・拍・カウントインカウンタを初期化し、初回クリック時刻を設定する
     this.currentBar = 1;
     this.currentBeat = 1;
     this._nextBar = 1;
     this._nextBeat = 1;
+    this._activeCountInTotalBars = this.countInBars;
+    if (this._activeCountInTotalBars > 0) {
+      this.isInCountIn = true;
+      this.currentCountInBar = 1;
+      this._nextIsCountIn = true;
+      this._nextCountInBar = 1;
+    } else {
+      this.isInCountIn = false;
+      this.currentCountInBar = null;
+      this._nextIsCountIn = false;
+      this._nextCountInBar = 0;
+    }
     this._scheduledBeats = [];
     this._scheduledBarEvents = [];
     this._pendingAutoStopTime = null;
@@ -345,17 +426,32 @@ export class MetronomeEngine {
     const startTime = this.audioContext.currentTime + START_OFFSET_SEC;
     this._nextNoteTime = startTime;
 
-    // 消音小節セッションを1小節目起点で開始する
+    // 消音小節セッションを本演奏 1小節目起点で準備する（カウントイン中は評価・ミュートしない）
     this.muteBars.startSession(1);
 
-    // テンポトレーナー有効時は開始BPMからセッションを開始し、無効時は現在設定中のBPMを使用する
+    // テンポトレーナー有効時は開始BPMを準備する。
+    // カウントインありの場合は本演奏 1小節目 1拍目の発音時刻まで昇速カウント・経過秒を進めない。
     if (this.tempoTrainer.isEnabled()) {
-      const initialBpm = this.tempoTrainer.startSession(startTime);
-      this.currentBpm = initialBpm;
-      this._scheduledBpm = initialBpm;
-      this._activeTrainerStage = this.tempoTrainer.getStageSnapshot();
+      if (this._activeCountInTotalBars > 0) {
+        const startBpm = this.tempoTrainer.getStartBpm();
+        this.currentBpm = startBpm;
+        this._scheduledBpm = startBpm;
+        this._trainerSessionStarted = false;
+        this._activeTrainerStage = {
+          stageBpm: startBpm,
+          stageStartBar: 1,
+          stageStartTime: startTime,
+        };
+      } else {
+        const initialBpm = this.tempoTrainer.startSession(startTime);
+        this.currentBpm = initialBpm;
+        this._scheduledBpm = initialBpm;
+        this._trainerSessionStarted = true;
+        this._activeTrainerStage = this.tempoTrainer.getStageSnapshot();
+      }
     } else {
       this._scheduledBpm = this.currentBpm;
+      this._trainerSessionStarted = false;
     }
 
     // 最初の先読み予約を即実行し、以降は一定間隔で先読みを続ける
@@ -374,6 +470,12 @@ export class MetronomeEngine {
    */
   stop() {
     this.isPlaying = false;
+    this.isInCountIn = false;
+    this.currentCountInBar = null;
+    this._activeCountInTotalBars = 0;
+    this._nextIsCountIn = false;
+    this._nextCountInBar = 0;
+    this._trainerSessionStarted = false;
     this._pendingAutoStopTime = null;
     this._scheduledBarEvents = [];
 
@@ -388,7 +490,8 @@ export class MetronomeEngine {
       try {
         entry.gainNode.gain.cancelScheduledValues(0);
         entry.gainNode.gain.value = 0;
-        entry.osc.stop();
+        const sourceNode = entry.source || entry.osc;
+        sourceNode?.stop();
       } catch {
         // 既に発音終了しているノードの例外は無視する
       }
@@ -456,6 +559,69 @@ export class MetronomeEngine {
   }
 
   /**
+   * クリック音種別を設定する（'electronic' | 'woodblock' | 'hihat'）。
+   * 不正値が渡された場合は現在値を維持する。
+   *
+   * @param {string} type
+   * @returns {'electronic'|'woodblock'|'hihat'} 反映後のクリック音種別
+   */
+  setClickSound(type) {
+    if (typeof type === 'string' && CLICK_SOUNDS.includes(type)) {
+      this.clickSound = type;
+    }
+    return this.clickSound;
+  }
+
+  /**
+   * 現在のクリック音種別を返す
+   * @returns {'electronic'|'woodblock'|'hihat'}
+   */
+  getClickSound() {
+    return this.clickSound;
+  }
+
+  /**
+   * カウントイン小節数を設定する（0 | 1 | 2 | 4）。
+   * 不正値が渡された場合は現在値を維持する。
+   *
+   * @param {number} bars
+   * @returns {0|1|2|4} 反映後のカウントイン小節数
+   */
+  setCountInBars(bars) {
+    if (bars !== null && bars !== '' && typeof bars !== 'boolean') {
+      const num = Number(bars);
+      if (Number.isInteger(num) && VALID_COUNT_IN_BARS.includes(num)) {
+        this.countInBars = num;
+      }
+    }
+    return this.countInBars;
+  }
+
+  /**
+   * 現在のカウントイン小節数（0 | 1 | 2 | 4）を返す
+   * @returns {0|1|2|4}
+   */
+  getCountInBars() {
+    return this.countInBars;
+  }
+
+  /**
+   * 設定ダイアログの「試し鳴らし」用に、指定クリック音（省略時は現在の設定）をアクセント拍相当で1発だけ鳴らす。
+   *
+   * @param {string} [soundType=this.clickSound]
+   * @returns {Promise<void>}
+   */
+  async playPreviewClick(soundType = this.clickSound) {
+    this._ensureAudioContext();
+    if (this.audioContext.state === 'suspended') {
+      await this.audioContext.resume();
+    }
+    const targetSound = normalizeClickSound(soundType);
+    const playTime = this.audioContext.currentTime + 0.005;
+    this.scheduleClick(playTime, 'accent', targetSound);
+  }
+
+  /**
    * 拍子を変更する。再生中であっても安全に次の予約拍から新拍子を適用する。
    *
    * @param {string} timeSig 拍子文字列（'2/4' | '3/4' | '4/4' | '5/4' | '6/8' | '7/8'）
@@ -479,7 +645,16 @@ export class MetronomeEngine {
     // 再生中に拍数が減った場合（例: 5拍目予約予定で 3/4 に変更）、次の小節の1拍目へ安全に折り返す
     if (this._nextBeat > this.beatsPerBar) {
       this._nextBeat = 1;
-      this._nextBar += 1;
+      if (this._nextIsCountIn) {
+        this._nextCountInBar += 1;
+        if (this._nextCountInBar > this._activeCountInTotalBars) {
+          this._nextIsCountIn = false;
+          this._nextCountInBar = 0;
+          this._nextBar = 1;
+        }
+      } else {
+        this._nextBar += 1;
+      }
     }
     if (this.currentBeat > this.beatsPerBar) {
       this.currentBeat = 1;
@@ -713,6 +888,14 @@ export class MetronomeEngine {
       });
     }
 
+    // カウントイン中に消音小節をONにした場合は、本演奏 1小節目からサイクルを開始する
+    if (this._nextIsCountIn || this.isInCountIn) {
+      return this.muteBars.setEnabled(enabled, {
+        isPlaying: true,
+        nextCycleStartBar: 1,
+      });
+    }
+
     const now = this.audioContext ? this.audioContext.currentTime : 0;
     let nextCycleStartBar;
     if (this._nextBeat === 1) {
@@ -748,10 +931,11 @@ export class MetronomeEngine {
 
   /**
    * 現在発音時刻に到達している小節（currentBar）が無音小節かどうかを返す
+   * カウントイン中は必ずクリックを鳴らすため false を返す。
    * @returns {boolean}
    */
   isCurrentBarMuted() {
-    if (!this.isPlaying || !this.muteBars.isEnabled()) {
+    if (!this.isPlaying || this.isInCountIn || !this.muteBars.isEnabled()) {
       return false;
     }
     return this.muteBars.getStatus({
@@ -762,6 +946,7 @@ export class MetronomeEngine {
 
   /**
    * UI 表示用の消音小節進行ステータス（状態・ラベル・フェーズ内小節数・完了サイクル数）を返す
+   * カウントイン中は本演奏前のため待機表示とする。
    * @returns {{
    *   state: 'off'|'standby'|'pending'|'sound'|'silent',
    *   isMuted: boolean,
@@ -774,7 +959,7 @@ export class MetronomeEngine {
    */
   getMuteBarsStatus() {
     return this.muteBars.getStatus({
-      isPlaying: this.isPlaying,
+      isPlaying: this.isPlaying && !this.isInCountIn,
       currentBar: this.currentBar,
     });
   }
@@ -785,8 +970,9 @@ export class MetronomeEngine {
    *
    * @param {number} time 発音時刻（AudioContext.currentTime 基準・秒）
    * @param {'accent'|'normal'|'subdivision'|boolean} [clickTypeOrIsAccent='normal'] クリック種別
+   * @param {string|null} [soundTypeOverride=null] 試し鳴らし用の音色オーバーライド
    */
-  scheduleClick(time, clickTypeOrIsAccent = 'normal') {
+  scheduleClick(time, clickTypeOrIsAccent = 'normal', soundTypeOverride = null) {
     if (!this.audioContext || !this.masterGain) {
       return;
     }
@@ -798,6 +984,28 @@ export class MetronomeEngine {
       clickType = 'subdivision';
     }
 
+    const soundType = soundTypeOverride
+      ? normalizeClickSound(soundTypeOverride)
+      : this.clickSound;
+
+    if (soundType === 'woodblock') {
+      this._scheduleWoodblockClick(time, clickType);
+      return;
+    }
+    if (soundType === 'hihat') {
+      this._scheduleHihatClick(time, clickType);
+      return;
+    }
+
+    this._scheduleElectronicClick(time, clickType);
+  }
+
+  /**
+   * 電子クリック音（electronic: 現行の三角波 1200/800/600 Hz）を合成・予約する。
+   * @param {number} time
+   * @param {'accent'|'normal'|'subdivision'} clickType
+   */
+  _scheduleElectronicClick(time, clickType) {
     let freqHz = NORMAL_FREQ_HZ;
     let peakGain = NORMAL_PEAK_GAIN;
     if (clickType === 'accent') {
@@ -827,7 +1035,7 @@ export class MetronomeEngine {
     gainNode.connect(this.masterGain);
 
     // 発音完了後にノード接続を解放してメモリリークを防ぐ
-    const entry = { osc, gainNode };
+    const entry = { osc, source: osc, gainNode };
     this._activeNodes.add(entry);
     osc.onended = () => {
       osc.disconnect();
@@ -840,10 +1048,164 @@ export class MetronomeEngine {
   }
 
   /**
+   * ウッドブロック風クリック音（woodblock: 短いピッチ減衰を持つ共鳴打音）を合成・予約する。
+   * @param {number} time
+   * @param {'accent'|'normal'|'subdivision'} clickType
+   */
+  _scheduleWoodblockClick(time, clickType) {
+    const params = WOODBLOCK_PARAMS[clickType] || WOODBLOCK_PARAMS.normal;
+    const osc = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(params.startFreqHz, time);
+    if (typeof osc.frequency.exponentialRampToValueAtTime === 'function') {
+      osc.frequency.exponentialRampToValueAtTime(params.endFreqHz, time + WOODBLOCK_PITCH_DECAY_SEC);
+    }
+
+    const attackEnd = time + WOODBLOCK_ATTACK_SEC;
+    const stopTime = attackEnd + params.releaseSec;
+
+    gainNode.gain.setValueAtTime(0.0001, time);
+    gainNode.gain.linearRampToValueAtTime(params.peakGain, attackEnd);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, stopTime);
+
+    osc.connect(gainNode);
+    gainNode.connect(this.masterGain);
+
+    const entry = { osc, source: osc, gainNode };
+    this._activeNodes.add(entry);
+    osc.onended = () => {
+      osc.disconnect();
+      gainNode.disconnect();
+      this._activeNodes.delete(entry);
+    };
+
+    osc.start(time);
+    osc.stop(stopTime + 0.002);
+  }
+
+  /**
+   * ハイハット風クリック音（hihat: ホワイトノイズ＋ハイパスフィルタによる短い打音）を合成・予約する。
+   * createBuffer / createBufferSource 等を持たない最小モック環境では高域オシレーターへ安全にフォールバックする。
+   * @param {number} time
+   * @param {'accent'|'normal'|'subdivision'} clickType
+   */
+  _scheduleHihatClick(time, clickType) {
+    const params = HIHAT_PARAMS[clickType] || HIHAT_PARAMS.normal;
+    const noiseBuffer = this._getOrCreateNoiseBuffer();
+
+    if (noiseBuffer && typeof this.audioContext.createBufferSource === 'function') {
+      const source = this.audioContext.createBufferSource();
+      source.buffer = noiseBuffer;
+
+      const gainNode = this.audioContext.createGain();
+      const attackEnd = time + HIHAT_ATTACK_SEC;
+      const stopTime = attackEnd + params.releaseSec;
+
+      gainNode.gain.setValueAtTime(0.0001, time);
+      gainNode.gain.linearRampToValueAtTime(params.peakGain, attackEnd);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, stopTime);
+
+      let filterNode = null;
+      if (typeof this.audioContext.createBiquadFilter === 'function') {
+        filterNode = this.audioContext.createBiquadFilter();
+        filterNode.type = 'highpass';
+        if (filterNode.frequency && typeof filterNode.frequency.setValueAtTime === 'function') {
+          filterNode.frequency.setValueAtTime(params.cutoffHz, time);
+        } else if (filterNode.frequency) {
+          filterNode.frequency.value = params.cutoffHz;
+        }
+        if (filterNode.Q && typeof filterNode.Q.setValueAtTime === 'function') {
+          filterNode.Q.setValueAtTime(1.2, time);
+        }
+        source.connect(filterNode);
+        filterNode.connect(gainNode);
+      } else {
+        source.connect(gainNode);
+      }
+      gainNode.connect(this.masterGain);
+
+      const entry = { source, gainNode, filterNode };
+      this._activeNodes.add(entry);
+      source.onended = () => {
+        source.disconnect();
+        filterNode?.disconnect();
+        gainNode.disconnect();
+        this._activeNodes.delete(entry);
+      };
+
+      source.start(time);
+      source.stop(stopTime + 0.002);
+      return;
+    }
+
+    // 最小モック環境向けフォールバック（高域の短い矩形波クリック）
+    const osc = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(params.fallbackFreqHz, time);
+
+    const attackEnd = time + HIHAT_ATTACK_SEC;
+    const stopTime = attackEnd + params.releaseSec;
+
+    gainNode.gain.setValueAtTime(0.0001, time);
+    gainNode.gain.linearRampToValueAtTime(params.peakGain, attackEnd);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, stopTime);
+
+    osc.connect(gainNode);
+    gainNode.connect(this.masterGain);
+
+    const entry = { osc, source: osc, gainNode };
+    this._activeNodes.add(entry);
+    osc.onended = () => {
+      osc.disconnect();
+      gainNode.disconnect();
+      this._activeNodes.delete(entry);
+    };
+
+    osc.start(time);
+    osc.stop(stopTime + 0.002);
+  }
+
+  /**
+   * ハイハット合成用のホワイトノイズ AudioBuffer を AudioContext ごとに1回だけ生成してキャッシュ再利用する。
+   * @returns {AudioBuffer|null}
+   */
+  _getOrCreateNoiseBuffer() {
+    if (!this.audioContext || typeof this.audioContext.createBuffer !== 'function') {
+      return null;
+    }
+    if (this._noiseBuffer && this._noiseBufferContext === this.audioContext) {
+      return this._noiseBuffer;
+    }
+
+    const sampleRate = Number(this.audioContext.sampleRate) || 44100;
+    const length = Math.max(1, Math.floor(sampleRate * HIHAT_NOISE_BUFFER_SEC));
+    const buffer = this.audioContext.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this._noiseBuffer = buffer;
+    this._noiseBufferContext = this.audioContext;
+    return buffer;
+  }
+
+  /**
    * 現在時刻（AudioContext.currentTime）に到達した予約済み拍イベントを取り出す。
-   * UI側が requestAnimationFrame 等で呼び出し、音とズレない拍表示・トレーナー昇速表示を行うために使う。
+   * UI側が requestAnimationFrame 等で呼び出し、音とズレない拍表示・カウントイン表示・トレーナー昇速表示を行うために使う。
    *
-   * @returns {Array<{bar: number, beat: number, isAccent: boolean, time: number}>}
+   * @returns {Array<{
+   *   bar: number,
+   *   beat: number,
+   *   isAccent: boolean,
+   *   time: number,
+   *   isCountIn: boolean,
+   *   countInBar: number|null,
+   *   countInTotalBars: number,
+   *   isMainStartBeat: boolean
+   * }>}
    */
   consumeDueBeats() {
     if (!this.isPlaying || !this.audioContext) {
@@ -867,7 +1229,11 @@ export class MetronomeEngine {
 
     while (this._scheduledBeats.length > 0 && this._scheduledBeats[0].time <= now) {
       const ev = this._scheduledBeats.shift();
-      this.currentBar = ev.bar;
+      this.isInCountIn = Boolean(ev.isCountIn);
+      this.currentCountInBar = ev.isCountIn ? ev.countInBar : null;
+      if (!ev.isCountIn) {
+        this.currentBar = ev.bar;
+      }
       this.currentBeat = ev.beat;
       due.push(ev);
     }
@@ -904,13 +1270,22 @@ export class MetronomeEngine {
     }
 
     while (this._nextNoteTime < horizon) {
-      const bar = this._nextBar;
+      const isCountIn = this._nextIsCountIn;
+      const countInBar = isCountIn ? this._nextCountInBar : null;
+      const countInTotalBars = this._activeCountInTotalBars;
+      const bar = isCountIn ? 0 : this._nextBar;
       const beat = this._nextBeat;
       const isAccent = this.isAccentBeat(beat);
       const beatStartTime = this._nextNoteTime;
+      const isMainStartBeat = !isCountIn && bar === 1 && beat === 1;
 
-      // テンポトレーナー有効時は各小節の1拍目を予約する時点で昇速および完走判定を行う
-      if (beat === 1 && this.tempoTrainer.isEnabled()) {
+      // テンポトレーナー有効時は本演奏の各小節1拍目でのみ昇速・完走判定を行う（カウントイン中は進行させない）
+      if (!isCountIn && beat === 1 && this.tempoTrainer.isEnabled()) {
+        if (!this._trainerSessionStarted) {
+          this.tempoTrainer.startSession(beatStartTime);
+          this._trainerSessionStarted = true;
+        }
+
         const evalResult = this.tempoTrainer.evaluateBarStart(bar, beatStartTime);
         if (evalResult.completed === true) {
           this._pendingAutoStopTime = beatStartTime;
@@ -941,9 +1316,9 @@ export class MetronomeEngine {
       const quarterSeconds = 60.0 / activeBpm;
       const secondsPerBeat = this.beatUnit === 8 ? quarterSeconds * 0.5 : quarterSeconds;
 
-      // 消音小節が有効かつ無音小節（isMuted === true）に該当する場合は、拍頭・細分ウラ音ともクリックを予約しない
-      const muteEval = this.muteBars.evaluateBar(bar);
-      if (!muteEval.isMuted) {
+      // カウントイン中は消音小節を評価せず必ずクリック音を鳴らし、本演奏から消音小節サイクルを適用する
+      const shouldMute = isCountIn ? false : this.muteBars.evaluateBar(bar).isMuted;
+      if (!shouldMute) {
         // 1カウント内の細分オフセット（拍頭およびウラ音）をすべて予約する
         const offsets = computeSubdivisionOffsets(this.timeSignature, this.subdivision, this.swing);
         for (let subIndex = 0; subIndex < offsets.length; subIndex += 1) {
@@ -955,17 +1330,35 @@ export class MetronomeEngine {
         }
       }
 
-      // 拍インジケーターが細分ウラ音で誤更新されないよう、拍頭（subIndex === 0）のみを記録する（無音小節中も時刻同期を維持）
-      this._scheduledBeats.push({ bar, beat, isAccent, time: beatStartTime });
+      // 拍インジケーターが細分ウラ音で誤更新されないよう、拍頭（subIndex === 0）のみを記録する
+      this._scheduledBeats.push({
+        bar,
+        beat,
+        isAccent,
+        time: beatStartTime,
+        isCountIn,
+        countInBar,
+        countInTotalBars,
+        isMainStartBeat,
+      });
 
       // 次の拍の予定時刻を進める
       this._nextNoteTime += secondsPerBeat;
 
-      // 拍番号を進め、小節末に達したら次の小節の1拍目へ折り返す
+      // 拍番号を進め、小節末に達したら次の小節（またはカウントイン完了後の本演奏1小節目）の1拍目へ折り返す
       this._nextBeat += 1;
       if (this._nextBeat > this.beatsPerBar) {
         this._nextBeat = 1;
-        this._nextBar += 1;
+        if (this._nextIsCountIn) {
+          this._nextCountInBar += 1;
+          if (this._nextCountInBar > this._activeCountInTotalBars) {
+            this._nextIsCountIn = false;
+            this._nextCountInBar = 0;
+            this._nextBar = 1;
+          }
+        } else {
+          this._nextBar += 1;
+        }
       }
     }
   }
@@ -981,6 +1374,12 @@ export class MetronomeEngine {
     }
 
     this.isPlaying = false;
+    this.isInCountIn = false;
+    this.currentCountInBar = null;
+    this._activeCountInTotalBars = 0;
+    this._nextIsCountIn = false;
+    this._nextCountInBar = 0;
+    this._trainerSessionStarted = false;
     this._pendingAutoStopTime = null;
     this._scheduledBeats = [];
     this._scheduledBarEvents = [];
