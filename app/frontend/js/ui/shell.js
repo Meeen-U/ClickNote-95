@@ -115,5 +115,6 @@ export function initShell({ onScreenChange } = {}) {
   return {
     switchScreen,
     getCurrentScreen: () => currentScreen,
+    closeStartMenu,
   };
 }

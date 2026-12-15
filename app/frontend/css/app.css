@@ -148,15 +148,34 @@ body.cn95-desktop {
   cursor: default;
 }
 
-/* ウィンドウ内タブ */
+/* ウィンドウ内タブ ＋ 右側設定ボタン */
 .cn95-tabs-bar {
   padding: 6px 8px 0;
   background-color: var(--cn95-surface);
 }
 
-.cn95-nav-tabs {
+.cn95-tabs-bar-inner {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
   border-bottom: 2px solid var(--cn95-border-light);
+}
+
+.cn95-nav-tabs {
+  border-bottom: none;
   gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cn95-tabs-settings-btn {
+  padding: 3px 10px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .cn95-nav-tabs .nav-link {
@@ -1186,4 +1205,191 @@ body.cn95-desktop {
   min-width: 88px;
   padding: 5px 14px;
   font-size: 13px;
+}
+
+/* Windows 95 風設定ダイアログ（Sprint 5） */
+.cn95-settings-dialog {
+  width: min(94vw, 460px);
+  max-width: 460px;
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+}
+
+.cn95-settings-body {
+  padding: 12px 14px 14px;
+  background-color: var(--cn95-surface);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cn95-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cn95-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cn95-settings-label {
+  min-width: 84px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #000000;
+}
+
+.cn95-settings-label.is-disabled {
+  color: var(--cn95-border-dark);
+  text-shadow: 1px 1px 0 var(--cn95-border-light);
+}
+
+.cn95-settings-sound-control {
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* w95.css の .form-control 上書き対策 */
+.form-control.cn95-settings-select,
+.form-control.cn95-settings-select:focus {
+  flex: 1 1 auto;
+  min-width: 140px;
+  height: 30px;
+  padding: 2px 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #000000;
+  background-color: #ffffff;
+  border-radius: 0;
+  border-top: 2px solid var(--cn95-border-dark);
+  border-left: 2px solid var(--cn95-border-dark);
+  border-right: 2px solid var(--cn95-border-light);
+  border-bottom: 2px solid var(--cn95-border-light);
+}
+
+.cn95-preview-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.cn95-settings-slider-row {
+  flex: 1 1 180px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cn95-settings-drum-col {
+  flex: 1 1 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cn95-settings-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #404040;
+}
+
+.cn95-settings-feedback {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  background-color: #efefef;
+  border: 1px solid var(--cn95-border-dark);
+  color: #000000;
+}
+
+.cn95-settings-feedback.is-success {
+  background-color: #e3f5e8;
+  border-color: #005a1e;
+  color: #005a1e;
+  font-weight: 700;
+}
+
+.cn95-settings-feedback.is-error {
+  background-color: #fff3f3;
+  border-color: #8b0000;
+  color: #8b0000;
+  font-weight: 700;
+}
+
+.cn95-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.cn95-settings-btn {
+  min-width: 82px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  .cn95-nav-tabs .nav-link {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .cn95-tabs-settings-btn {
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  .cn95-modal-overlay {
+    padding: 8px;
+  }
+
+  .cn95-settings-dialog {
+    width: 100%;
+    max-height: calc(100vh - 16px);
+  }
+
+  .cn95-settings-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .cn95-settings-label {
+    min-width: 0;
+  }
+
+  .cn95-settings-sound-control,
+  .cn95-settings-slider-row,
+  .cn95-settings-drum-col {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .cn95-settings-actions {
+    justify-content: stretch;
+  }
+
+  .cn95-settings-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 8px;
+  }
 }

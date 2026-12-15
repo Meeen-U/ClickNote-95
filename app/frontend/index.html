@@ -38,28 +38,34 @@
           </div>
         </header>
 
-        <!-- ウィンドウ内タブ（メイン / 練習メニュー / 記録） -->
+        <!-- ウィンドウ内タブ（メイン / 練習メニュー / 記録）＋ 右側設定ボタン -->
         <nav class="cn95-tabs-bar" aria-label="画面切り替えタブ">
-          <ul class="nav nav-tabs cn95-nav-tabs" role="tablist">
-            <li class="nav-item" role="presentation">
-              <button type="button" class="nav-link active cn95-icon-inline" id="tab-main" role="tab" aria-selected="true" aria-controls="panel-main" data-screen-target="main">
-                <img src="./img/ui-metronome.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
-                <span>メイン</span>
-              </button>
-            </li>
-            <li class="nav-item" role="presentation">
-              <button type="button" class="nav-link cn95-icon-inline" id="tab-menu" role="tab" aria-selected="false" aria-controls="panel-menu" data-screen-target="menu">
-                <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
-                <span>練習メニュー</span>
-              </button>
-            </li>
-            <li class="nav-item" role="presentation">
-              <button type="button" class="nav-link cn95-icon-inline" id="tab-records" role="tab" aria-selected="false" aria-controls="panel-records" data-screen-target="records">
-                <img src="./img/ui-records.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
-                <span>記録</span>
-              </button>
-            </li>
-          </ul>
+          <div class="cn95-tabs-bar-inner">
+            <ul class="nav nav-tabs cn95-nav-tabs" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link active cn95-icon-inline" id="tab-main" role="tab" aria-selected="true" aria-controls="panel-main" data-screen-target="main">
+                  <img src="./img/ui-metronome.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                  <span>メイン</span>
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link cn95-icon-inline" id="tab-menu" role="tab" aria-selected="false" aria-controls="panel-menu" data-screen-target="menu">
+                  <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                  <span>練習メニュー</span>
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link cn95-icon-inline" id="tab-records" role="tab" aria-selected="false" aria-controls="panel-records" data-screen-target="records">
+                  <img src="./img/ui-records.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+                  <span>記録</span>
+                </button>
+              </li>
+            </ul>
+            <button type="button" id="btn-open-settings" class="btn btn-primary cn95-tabs-settings-btn cn95-icon-inline" title="設定ダイアログを開く">
+              <img src="./img/ui-settings.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+              <span>設定</span>
+            </button>
+          </div>
         </nav>
 
         <!-- ウィンドウ本文 -->
@@ -449,9 +455,9 @@
       </li>
       <li class="cn95-start-divider" role="separator"></li>
       <li>
-        <button type="button" class="cn95-start-item cn95-icon-inline" role="menuitem" disabled>
+        <button type="button" id="btn-start-settings" class="cn95-start-item cn95-icon-inline" role="menuitem">
           <img src="./img/ui-settings.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
-          <span>設定（Sprint 5で実装予定）</span>
+          <span>設定...</span>
         </button>
       </li>
       <li>
@@ -532,6 +538,95 @@
             <button type="button" id="btn-auth-offline" class="btn btn-primary cn95-auth-btn" hidden>オフラインで練習のみ</button>
           </div>
         </form>
+      </div>
+    </section>
+  </div>
+
+  <!-- Windows 95 風設定ダイアログ（Sprint 5: クリック音・音量・カウントイン） -->
+  <div id="settings-overlay" class="cn95-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title" hidden>
+    <section class="card cn95-window cn95-settings-dialog">
+      <header class="card-header cn95-titlebar">
+        <div class="cn95-titlebar-left">
+          <img src="./img/ui-settings.svg" alt="" class="cn95-pixel-icon" width="16" height="16">
+          <h2 id="settings-dialog-title" class="cn95-title-text">ClickNote 95 - 設定</h2>
+        </div>
+        <div class="cn95-titlebar-controls">
+          <button type="button" id="btn-settings-close" class="cn95-win-btn" aria-label="設定を閉じる" title="閉じる (Esc)">
+            <img src="./img/ui-close.svg" alt="" class="cn95-pixel-icon" width="10" height="10">
+          </button>
+        </div>
+      </header>
+
+      <div class="card-body cn95-settings-body">
+        <!-- 音声設定 -->
+        <fieldset class="cn95-groupbox cn95-settings-group">
+          <legend class="cn95-icon-inline">
+            <img src="./img/ui-volume.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+            <span>クリック音・音量</span>
+          </legend>
+
+          <div class="cn95-settings-row">
+            <label for="settings-click-sound" class="cn95-settings-label">クリック音</label>
+            <div class="cn95-settings-sound-control">
+              <select id="settings-click-sound" class="form-control form-control-sm cn95-settings-select">
+                <option value="electronic">電子クリック（標準）</option>
+                <option value="woodblock">ウッドブロック風</option>
+                <option value="hihat">ハイハット風</option>
+              </select>
+              <button type="button" id="btn-preview-click" class="btn btn-primary cn95-preview-btn">試し鳴らし</button>
+            </div>
+          </div>
+
+          <div class="cn95-settings-row">
+            <label for="settings-click-volume" class="cn95-settings-label">クリック音量</label>
+            <div class="cn95-settings-slider-row">
+              <input id="settings-click-volume" type="range" class="cn95-slider" min="0" max="100" value="80">
+              <span class="cn95-value-badge" id="settings-click-volume-value">80%</span>
+            </div>
+          </div>
+
+          <div class="cn95-settings-row">
+            <label for="settings-drum-volume" class="cn95-settings-label is-disabled">ドラム音量</label>
+            <div class="cn95-settings-drum-col">
+              <div class="cn95-settings-slider-row">
+                <input id="settings-drum-volume" type="range" class="cn95-slider" min="0" max="100" value="80" disabled>
+                <span class="cn95-value-badge is-disabled" id="settings-drum-volume-value">80%</span>
+              </div>
+              <span class="cn95-settings-note">※優先順位2（Sprint 6）で有効化予定</span>
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- 再生設定 -->
+        <fieldset class="cn95-groupbox cn95-settings-group">
+          <legend class="cn95-icon-inline">
+            <img src="./img/ui-metronome.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+            <span>再生・カウントイン</span>
+          </legend>
+
+          <div class="cn95-settings-row">
+            <label for="settings-count-in" class="cn95-settings-label">カウントイン</label>
+            <select id="settings-count-in" class="form-control form-control-sm cn95-settings-select">
+              <option value="0">なし（0小節）</option>
+              <option value="1">1小節</option>
+              <option value="2">2小節</option>
+              <option value="4">4小節</option>
+            </select>
+          </div>
+          <p class="cn95-settings-note mb-0">
+            ※ カウントイン終了後の本演奏（1小節目1拍目）から練習時間計測とテンポトレーナー／消音小節を開始します。
+          </p>
+        </fieldset>
+
+        <!-- 保存状態・エラーフィードバック -->
+        <p id="settings-feedback" class="cn95-settings-feedback" role="status" aria-live="polite" hidden></p>
+
+        <!-- 下部アクションボタン（Win95 標準: OK / キャンセル / 適用） -->
+        <div class="cn95-settings-actions">
+          <button type="button" id="btn-settings-ok" class="btn btn-primary cn95-settings-btn">OK</button>
+          <button type="button" id="btn-settings-cancel" class="btn btn-primary cn95-settings-btn">キャンセル</button>
+          <button type="button" id="btn-settings-apply" class="btn btn-primary cn95-settings-btn">適用</button>
+        </div>
       </div>
     </section>
   </div>

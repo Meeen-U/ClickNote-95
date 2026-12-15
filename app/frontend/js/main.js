@@ -6,14 +6,16 @@
 import { initShell } from './ui/shell.js';
 import { initMainScreen } from './ui/main-screen.js';
 import { initRecordsScreen } from './ui/records-screen.js';
+import { initSettingsDialog } from './ui/settings-dialog.js';
 import { initAuthDialog } from './ui/auth-dialog.js';
 import { initPracticeTracker } from './practice/practice-tracker.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const practiceTracker = initPracticeTracker();
   const recordsScreen = initRecordsScreen({ practiceTracker });
+  let settingsDialog = null;
 
-  initShell({
+  const shell = initShell({
     onScreenChange: (screenKey) => {
       if (screenKey === 'records') {
         recordsScreen.refresh();
@@ -21,19 +23,31 @@ document.addEventListener('DOMContentLoaded', () => {
     },
   });
 
-  initMainScreen({
+  const mainScreen = initMainScreen({
     onPlaybackStart: ({ sourceType } = {}) => {
       practiceTracker.startSession({ sourceType });
     },
     onPlaybackStop: ({ completed } = {}) => {
       practiceTracker.stopSession({ completed });
     },
+    onVolumeChange: (volumePercent) => {
+      settingsDialog?.syncClickVolumeFromMain(volumePercent);
+    },
+  });
+
+  settingsDialog = initSettingsDialog({
+    mainScreen,
+    onBeforeOpen: () => {
+      shell.closeStartMenu();
+    },
   });
 
   initAuthDialog({
     onAuthenticated: async () => {
-      await practiceTracker.syncOnAuthenticated();
-      await recordsScreen.refresh();
+      await Promise.all([
+        practiceTracker.syncOnAuthenticated().then(() => recordsScreen.refresh()),
+        settingsDialog.loadFromServer(),
+      ]);
     },
   });
 });
