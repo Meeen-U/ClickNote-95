@@ -4,9 +4,13 @@ Sprint 6（優先順位2 開始：ドラムのグルーヴ機能［全40種リ�
 
 ---
 
-## 1. ドラムのリズムパターン一覧（全40種・確定）
+## 1. ドラムの音源方式とリズムパターン一覧（全40種・確定）
 
-外部音声ファイルを使用せず、Web Audio API によるリアルタイム合成ドラムキットで以下の全 40 パターンを実装する。パターン番号・原文表記（`#4 8shufle`、`#7 16shufle`、`#18 R'nR` 等のスペルを含む）および `TimSig`（拍子）は元データ通り維持する。初期選択パターンは `#1 8beat_1` とする。
+- **ドラム音源方式（2026-12-18 確定）**:
+  - リアルな生ドラム音でベース練習できるよう、オープンソース生ドラムデータセット **Salamander Drumkit**（原著者: Alexander Holm / `studiorack/salamander-drumkit`、ライセンス: **CC-BY-SA-3.0**）から主要 12 パーツ計 22 ファイルのマルチベロシティ音源（Kick 3層・Snare 3層・Ghost Snare 2テイク交互再生・Rim・Closed HH 2層・Open HH 2層・Pedal HH・Ride 2層・Crash 2層・High Tom 2層・Low Tom 2層、Mid Tom は High Tom を `playbackRate: 0.82` でピッチマッチ）を 44.1 kHz / 128 kbps MP3（合計約 403 KB）へ軽量化し、`app/frontend/audio/drums/` に `LICENSE.txt` とともに同梱する。
+  - `AudioContext.decodeAudioData()` による先読みキャッシュ再生、Open HH を Closed/Pedal HH で自然に止める **ハイハットチョーク**、`DynamicsCompressorNode` による音割れ防止を行い、サンプル未ロード時・オフライン初期・テスト環境および `#37〜#40 METRO*` では Web Audio API 合成音源へ自動フォールバックする。
+- **リズムパターン一覧（全40種）**:
+  - パターン番号・原文表記（`#4 8shufle`、`#7 16shufle`、`#18 R'nR` 等のスペルを含む）および `TimSig`（拍子）は元データ通り維持する。初期選択パターンは `#1 8beat_1` とする。
 
 | # | PatternName | TimSig | 備考 |
 | --: | :--- | :---: | :--- |
