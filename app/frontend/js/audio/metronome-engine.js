@@ -411,6 +411,14 @@ export class MetronomeEngine {
       return;
     }
 
+    // ドラム ON 時は再生開始前に生ドラムサンプルを先読みしておく
+    if (this.drumEngine.isEnabled()) {
+      await this.drumEngine.preloadSamples();
+      if (!this.isPlaying) {
+        return;
+      }
+    }
+
     // 小節・拍・カウントインカウンタを初期化し、初回クリック時刻を設定する
     this.currentBar = 1;
     this.currentBeat = 1;
@@ -999,6 +1007,10 @@ export class MetronomeEngine {
       const pattern = this.drumEngine.getPattern();
       if (pattern.timeSignature !== null && pattern.timeSignature !== this.timeSignature) {
         this._syncTimeSignatureFromDrum(pattern.timeSignature);
+      }
+      // 既に AudioContext が準備済みなら裏で生ドラムサンプルを先読みしておく
+      if (this.audioContext) {
+        this.drumEngine.preloadSamples();
       }
     }
     return nextEnabled;

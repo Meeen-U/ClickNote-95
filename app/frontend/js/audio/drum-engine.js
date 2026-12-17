@@ -25,6 +25,32 @@ export const MIN_HUMANIZE = 0;
 export const MAX_HUMANIZE = 100;
 export const DEFAULT_HUMANIZE = 0;
 export const MAX_HUMANIZE_TIMING_SEC = 0.010;
+export const DEFAULT_SAMPLE_BASE_URL = './audio/drums';
+
+export const DRUM_SAMPLE_KEYS = Object.freeze([
+  'kick-soft',
+  'kick-med',
+  'kick-hard',
+  'snare-soft',
+  'snare-med',
+  'snare-hard',
+  'ghost-1',
+  'ghost-2',
+  'rim',
+  'hihat-closed-soft',
+  'hihat-closed-hard',
+  'hihat-open-soft',
+  'hihat-open-hard',
+  'hihat-pedal',
+  'ride-soft',
+  'ride-hard',
+  'crash-soft',
+  'crash-hard',
+  'tom-high-soft',
+  'tom-high-hard',
+  'tom-low-soft',
+  'tom-low-hard',
+]);
 
 const VALID_FILL_INTERVAL_SET = new Set(VALID_FILL_INTERVALS);
 const NOISE_BUFFER_SEC = 0.6;
@@ -32,6 +58,8 @@ const MIN_GAIN_RAMP = 0.0001;
 const MIN_HUMANIZED_VELOCITY = 0.15;
 const DOWNBEAT_VELOCITY_SPREAD = 0.04;
 const GENERAL_VELOCITY_SPREAD = 0.20;
+const HIHAT_CHOKE_FADE_SEC = 0.025;
+const HIHAT_CHOKE_STOP_SEC = 0.030;
 
 // ---------------------------------------------------------------------------
 // 純粋ヘルパー関数（検証・正規化・フィル判定・ヒューマナイズ）
@@ -192,6 +220,81 @@ export function applyHumanize(baseTime, velocity, options = {}) {
   };
 }
 
+/**
+ * 楽器名とベロシティから生ドラムサンプルのキーと再生レートを選択する純粋関数。
+ * メトロノーム系（metroHigh / metroLow）および未対応楽器は null を返す。
+ *
+ * @param {string} instrument
+ * @param {number} velocity 0.0〜1.0
+ * @param {object} [options]
+ * @param {number} [options.ghostToggle=0] ゴーストスネアのラウンドロビン用カウンタ
+ * @returns {{ sampleKey: string, playbackRate: number } | null}
+ */
+export function selectSampleSpec(instrument, velocity, { ghostToggle = 0 } = {}) {
+  const safeVel = Number.isFinite(velocity) ? Math.min(1, Math.max(0, velocity)) : 0.8;
+
+  switch (instrument) {
+    case 'kick':
+      return {
+        sampleKey: safeVel < 0.55 ? 'kick-soft' : safeVel < 0.85 ? 'kick-med' : 'kick-hard',
+        playbackRate: 1,
+      };
+    case 'snare':
+      return {
+        sampleKey: safeVel < 0.55 ? 'snare-soft' : safeVel < 0.85 ? 'snare-med' : 'snare-hard',
+        playbackRate: 1,
+      };
+    case 'ghostSnare':
+      return {
+        sampleKey: Math.abs(Math.floor(ghostToggle)) % 2 === 0 ? 'ghost-1' : 'ghost-2',
+        playbackRate: 1,
+      };
+    case 'rim':
+      return { sampleKey: 'rim', playbackRate: 1 };
+    case 'closedHat':
+      return {
+        sampleKey: safeVel < 0.65 ? 'hihat-closed-soft' : 'hihat-closed-hard',
+        playbackRate: 1,
+      };
+    case 'openHat':
+      return {
+        sampleKey: safeVel < 0.65 ? 'hihat-open-soft' : 'hihat-open-hard',
+        playbackRate: 1,
+      };
+    case 'pedalHat':
+      return { sampleKey: 'hihat-pedal', playbackRate: 1 };
+    case 'ride':
+      return {
+        sampleKey: safeVel < 0.70 ? 'ride-soft' : 'ride-hard',
+        playbackRate: 1,
+      };
+    case 'crash':
+      return {
+        sampleKey: safeVel < 0.70 ? 'crash-soft' : 'crash-hard',
+        playbackRate: 1,
+      };
+    case 'tomHigh':
+      return {
+        sampleKey: safeVel < 0.70 ? 'tom-high-soft' : 'tom-high-hard',
+        playbackRate: 1,
+      };
+    case 'tomMid':
+      return {
+        sampleKey: safeVel < 0.70 ? 'tom-high-soft' : 'tom-high-hard',
+        playbackRate: 0.82,
+      };
+    case 'tomLow':
+      return {
+        sampleKey: safeVel < 0.70 ? 'tom-low-soft' : 'tom-low-hard',
+        playbackRate: 1,
+      };
+    case 'metroHigh':
+    case 'metroLow':
+    default:
+      return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // AudioParam 安全操作ヘルパー（最小モック環境との互換性確保）
 // ---------------------------------------------------------------------------
@@ -250,6 +353,9 @@ export class DrumEngine {
    * @param {number} [options.fillInterval=4]
    * @param {number} [options.humanize=0]
    * @param {() => number} [options.rng=Math.random]
+   * @param {string} [options.sampleBaseUrl='./audio/drums']
+   * @param {Function|null} [options.fetchFn]
+   * @param {boolean} [options.useSamples=true]
    */
   constructor(options = {}) {
     this.enabled = Boolean(options.enabled);
@@ -260,15 +366,31 @@ export class DrumEngine {
     this.humanize = clampHumanize(options.humanize ?? DEFAULT_HUMANIZE) ?? DEFAULT_HUMANIZE;
     this._rng = typeof options.rng === 'function' ? options.rng : Math.random;
 
+    this.sampleBaseUrl = typeof options.sampleBaseUrl === 'string' && options.sampleBaseUrl.length > 0
+      ? options.sampleBaseUrl.replace(/\/+$/, '')
+      : DEFAULT_SAMPLE_BASE_URL;
+    this._fetchFn = options.fetchFn !== undefined
+      ? options.fetchFn
+      : (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+    this.useSamples = options.useSamples !== undefined ? Boolean(options.useSamples) : true;
+
     this.audioContext = null;
     this.drumMasterGain = null;
+    this._drumCompressor = null;
     this._noiseBuffer = null;
     this._noiseBufferContext = null;
+    this._sampleBuffers = new Map();
+    this._sampleBuffersContext = null;
+    this._sampleLoadPromise = null;
+    this._sampleLoadContext = null;
     this._activeNodes = new Set();
+    this._activeOpenHatEntries = new Set();
+    this._ghostToggle = 0;
   }
 
   /**
-   * MetronomeEngine 等と共有する AudioContext へ接続し、独立した drumMasterGain を構築する。
+   * MetronomeEngine 等と共有する AudioContext へ接続し、独立した drumMasterGain
+   * （および利用可能なら軽いコンプレッサー）を構築する。
    * @param {AudioContext|null} audioContext
    */
   attachAudioContext(audioContext) {
@@ -281,10 +403,22 @@ export class DrumEngine {
           // 既に切断済みの場合は無視
         }
       }
+      if (this._drumCompressor && typeof this._drumCompressor.disconnect === 'function') {
+        try {
+          this._drumCompressor.disconnect();
+        } catch {
+          // 既に切断済みの場合は無視
+        }
+      }
       this.audioContext = null;
       this.drumMasterGain = null;
+      this._drumCompressor = null;
       this._noiseBuffer = null;
       this._noiseBufferContext = null;
+      this._sampleBuffers.clear();
+      this._sampleBuffersContext = null;
+      this._sampleLoadPromise = null;
+      this._sampleLoadContext = null;
       return;
     }
 
@@ -303,15 +437,106 @@ export class DrumEngine {
         // 既に切断済みの場合は無視
       }
     }
+    if (this._drumCompressor && typeof this._drumCompressor.disconnect === 'function') {
+      try {
+        this._drumCompressor.disconnect();
+      } catch {
+        // 既に切断済みの場合は無視
+      }
+    }
 
     this.audioContext = audioContext;
     this._noiseBuffer = null;
     this._noiseBufferContext = null;
+    this._sampleBuffers.clear();
+    this._sampleBuffersContext = null;
+    this._sampleLoadPromise = null;
+    this._sampleLoadContext = null;
 
     this.drumMasterGain = audioContext.createGain();
     const now = Number.isFinite(audioContext.currentTime) ? audioContext.currentTime : 0;
     setAudioParam(this.drumMasterGain.gain, this.volume, now);
-    this.drumMasterGain.connect(audioContext.destination);
+
+    if (typeof audioContext.createDynamicsCompressor === 'function') {
+      const compressor = audioContext.createDynamicsCompressor();
+      setAudioParam(compressor.threshold, -10, now);
+      setAudioParam(compressor.knee, 12, now);
+      setAudioParam(compressor.ratio, 3, now);
+      setAudioParam(compressor.attack, 0.003, now);
+      setAudioParam(compressor.release, 0.12, now);
+      this.drumMasterGain.connect(compressor);
+      compressor.connect(audioContext.destination);
+      this._drumCompressor = compressor;
+    } else {
+      this.drumMasterGain.connect(audioContext.destination);
+      this._drumCompressor = null;
+    }
+  }
+
+  /**
+   * 生ドラム MP3 サンプル（全22ファイル）を並列で先読み＆デコードして AudioContext 単位でキャッシュする。
+   * fetchFn や decodeAudioData が無い環境、または通信失敗時は例外を投げず安全にスキップし、
+   * 既存の Web Audio 合成へ自動フォールバックする。
+   *
+   * @returns {Promise<{ loaded: number, total: number, skipped: boolean }>}
+   */
+  preloadSamples() {
+    const total = DRUM_SAMPLE_KEYS.length;
+    if (
+      !this.useSamples ||
+      !this.audioContext ||
+      typeof this.audioContext.decodeAudioData !== 'function' ||
+      typeof this._fetchFn !== 'function'
+    ) {
+      return Promise.resolve({ loaded: 0, total, skipped: true });
+    }
+
+    const targetCtx = this.audioContext;
+    if (this._sampleBuffersContext === targetCtx && this._sampleBuffers.size === total) {
+      return Promise.resolve({ loaded: total, total, skipped: false });
+    }
+
+    if (this._sampleLoadPromise && this._sampleLoadContext === targetCtx) {
+      return this._sampleLoadPromise;
+    }
+
+    this._sampleLoadContext = targetCtx;
+    const loadPromise = Promise.all(
+      DRUM_SAMPLE_KEYS.map(async (sampleKey) => {
+        if (this._sampleBuffersContext === targetCtx && this._sampleBuffers.has(sampleKey)) {
+          return true;
+        }
+        try {
+          const url = `${this.sampleBaseUrl}/${sampleKey}.mp3`;
+          const res = await this._fetchFn(url);
+          if (!res || !res.ok || typeof res.arrayBuffer !== 'function') {
+            return false;
+          }
+          const arrayBuffer = await res.arrayBuffer();
+          if (this.audioContext !== targetCtx) {
+            return false;
+          }
+          const decoded = await targetCtx.decodeAudioData(arrayBuffer);
+          if (decoded && this.audioContext === targetCtx) {
+            this._sampleBuffersContext = targetCtx;
+            this._sampleBuffers.set(sampleKey, decoded);
+            return true;
+          }
+          return false;
+        } catch {
+          return false;
+        }
+      })
+    ).then(() => {
+      if (this._sampleLoadPromise === loadPromise) {
+        this._sampleLoadPromise = null;
+      }
+      const loaded = this._sampleBuffersContext === targetCtx ? this._sampleBuffers.size : 0;
+      return { loaded, total, skipped: false };
+    });
+
+    this._sampleLoadPromise = loadPromise;
+    return loadPromise;
   }
 
   // -------------------------------------------------------------------------
@@ -453,6 +678,7 @@ export class DrumEngine {
     }
 
     this._activeNodes.clear();
+    this._activeOpenHatEntries.clear();
   }
 
   // -------------------------------------------------------------------------
@@ -532,6 +758,22 @@ export class DrumEngine {
       ? Math.max(0, time)
       : Math.max(0, Number.isFinite(this.audioContext.currentTime) ? this.audioContext.currentTime : 0);
     const safeVel = Number.isFinite(velocity) ? Math.min(1, Math.max(0.01, velocity)) : 0.8;
+
+    // クローズド／ペダルハイハット発音時は、鳴っているオープンハイハットを自然にチョーク（減衰カット）する
+    if (instrument === 'closedHat' || instrument === 'pedalHat') {
+      this._chokeOpenHats(safeTime);
+    }
+
+    // 生ドラムサンプルがロード済みであれば優先的に再生する（metroHigh / metroLow は合成音を使用）
+    if (this.useSamples) {
+      const spec = selectSampleSpec(instrument, safeVel, { ghostToggle: this._ghostToggle });
+      if (instrument === 'ghostSnare') {
+        this._ghostToggle = (this._ghostToggle + 1) % 2;
+      }
+      if (spec && this._scheduleSample(safeTime, spec, safeVel, instrument)) {
+        return;
+      }
+    }
 
     switch (instrument) {
       case 'kick':
@@ -672,6 +914,7 @@ export class DrumEngine {
           peakGain: 0.58 * safeVel,
           fallbackFreqHz: 4800,
           fallbackType: 'square',
+          isOpenHat: true,
         });
         break;
 
@@ -827,11 +1070,93 @@ export class DrumEngine {
   }
 
   /**
+   * ロード済み生ドラムサンプルを AudioBufferSourceNode で再生予約する。
+   * 該当サンプルが未ロードの場合は false を返し、呼び出し側でシンセ合成へフォールバックさせる。
+   *
+   * @param {number} time
+   * @param {{ sampleKey: string, playbackRate: number }} spec
+   * @param {number} velocity
+   * @param {string} instrument
+   * @returns {boolean}
+   */
+  _scheduleSample(time, spec, velocity, instrument) {
+    if (
+      this._sampleBuffersContext !== this.audioContext ||
+      typeof this.audioContext.createBufferSource !== 'function'
+    ) {
+      return false;
+    }
+    const buffer = this._sampleBuffers.get(spec.sampleKey);
+    if (!buffer) {
+      return false;
+    }
+
+    const source = this.audioContext.createBufferSource();
+    source.buffer = buffer;
+    if (spec.playbackRate !== 1 && source.playbackRate) {
+      setAudioParam(source.playbackRate, spec.playbackRate, time);
+    }
+
+    const gainNode = this.audioContext.createGain();
+    const peakGain = 0.50 + velocity * 0.65;
+    setAudioParam(gainNode.gain, peakGain, time);
+
+    source.connect(gainNode);
+    gainNode.connect(this.drumMasterGain);
+
+    this._registerActiveNode(source, gainNode, null, {
+      isOpenHat: instrument === 'openHat',
+      startTime: time,
+      peakGain,
+    });
+    source.start(time);
+    return true;
+  }
+
+  /**
+   * 進行中または chokeTime 以前開始の openHat ノードを 25ms フェードアウト＋stop でチョークする。
+   * @param {number} chokeTime
+   */
+  _chokeOpenHats(chokeTime) {
+    for (const entry of Array.from(this._activeOpenHatEntries)) {
+      if (entry.startTime <= chokeTime + 0.0005) {
+        const { source, gainNode } = entry;
+        const fadeEnd = chokeTime + HIHAT_CHOKE_FADE_SEC;
+        if (gainNode && gainNode.gain) {
+          if (typeof gainNode.gain.cancelScheduledValues === 'function') {
+            gainNode.gain.cancelScheduledValues(chokeTime);
+          }
+          setAudioParam(gainNode.gain, Math.max(MIN_GAIN_RAMP, entry.peakGain * 0.6), chokeTime);
+          rampAudioParamExp(gainNode.gain, MIN_GAIN_RAMP, fadeEnd);
+        }
+        if (source && typeof source.stop === 'function') {
+          try {
+            source.stop(chokeTime + HIHAT_CHOKE_STOP_SEC);
+          } catch {
+            // 既に停止済みの場合は無視
+          }
+        }
+        this._activeOpenHatEntries.delete(entry);
+      }
+    }
+  }
+
+  /**
    * アクティブノードを管理セットへ登録し、再生終了時に自動解放する。
    */
-  _registerActiveNode(source, gainNode, filterNode = null) {
-    const entry = { source, gainNode, filterNode };
+  _registerActiveNode(source, gainNode, filterNode = null, meta = {}) {
+    const entry = {
+      source,
+      gainNode,
+      filterNode,
+      isOpenHat: Boolean(meta.isOpenHat),
+      startTime: Number.isFinite(meta.startTime) ? meta.startTime : 0,
+      peakGain: Number.isFinite(meta.peakGain) ? meta.peakGain : 0.8,
+    };
     this._activeNodes.add(entry);
+    if (entry.isOpenHat) {
+      this._activeOpenHatEntries.add(entry);
+    }
     source.onended = () => {
       if (typeof source.disconnect === 'function') {
         try {
@@ -855,7 +1180,9 @@ export class DrumEngine {
         }
       }
       this._activeNodes.delete(entry);
+      this._activeOpenHatEntries.delete(entry);
     };
+    return entry;
   }
 
   /**
@@ -870,6 +1197,7 @@ export class DrumEngine {
     attackSec = 0.002,
     releaseSec = 0.08,
     peakGain = 0.8,
+    isOpenHat = false,
   }) {
     if (typeof this.audioContext.createOscillator !== 'function') {
       return;
@@ -893,7 +1221,7 @@ export class DrumEngine {
     osc.connect(gainNode);
     gainNode.connect(this.drumMasterGain);
 
-    this._registerActiveNode(osc, gainNode, null);
+    this._registerActiveNode(osc, gainNode, null, { isOpenHat, startTime: time, peakGain });
     osc.start(time);
     osc.stop(stopTime + 0.004);
   }
@@ -912,6 +1240,7 @@ export class DrumEngine {
     peakGain = 0.5,
     fallbackFreqHz = 4000,
     fallbackType = 'square',
+    isOpenHat = false,
   }) {
     const noiseBuffer = this._getOrCreateNoiseBuffer();
     if (noiseBuffer && typeof this.audioContext.createBufferSource === 'function') {
@@ -939,7 +1268,7 @@ export class DrumEngine {
       }
       gainNode.connect(this.drumMasterGain);
 
-      this._registerActiveNode(source, gainNode, filterNode);
+      this._registerActiveNode(source, gainNode, filterNode, { isOpenHat, startTime: time, peakGain });
       source.start(time);
       source.stop(stopTime + 0.004);
       return;
@@ -955,6 +1284,7 @@ export class DrumEngine {
       attackSec,
       releaseSec,
       peakGain: peakGain * 0.65,
+      isOpenHat,
     });
   }
 }
