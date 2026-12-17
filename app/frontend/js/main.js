@@ -33,6 +33,9 @@ document.addEventListener('DOMContentLoaded', () => {
     onVolumeChange: (volumePercent) => {
       settingsDialog?.syncClickVolumeFromMain(volumePercent);
     },
+    onDrumVolumeChange: (volumePercent) => {
+      settingsDialog?.syncDrumVolumeFromMain(volumePercent);
+    },
   });
 
   settingsDialog = initSettingsDialog({
