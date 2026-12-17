@@ -130,6 +130,7 @@ export class SettingsDialogController {
     d.getElementById('btn-preview-click')?.removeEventListener('click', h.onPreviewClick);
     d.getElementById('settings-click-sound')?.removeEventListener('change', h.onClickSoundChange);
     d.getElementById('settings-click-volume')?.removeEventListener('input', h.onClickVolumeInput);
+    d.getElementById('settings-drum-volume')?.removeEventListener('input', h.onDrumVolumeInput);
     d.getElementById('settings-count-in')?.removeEventListener('change', h.onCountInChange);
     d.removeEventListener?.('keydown', h.onKeyDown);
 
@@ -167,6 +168,19 @@ export class SettingsDialogController {
     this._draftSettings.clickVolume = clamped;
     if (this._isOpen) {
       this._renderVolumeFields(clamped);
+    }
+  }
+
+  /**
+   * メイン画面のドラム音量スライダー操作を受け取り、ダイアログ内スライダーへ双方向同期する。
+   *
+   * @param {number} volumePercent 0〜100
+   */
+  syncDrumVolumeFromMain(volumePercent) {
+    const clamped = normalizeVolumePercent(volumePercent, this._draftSettings.drumVolume);
+    this._draftSettings.drumVolume = clamped;
+    if (this._isOpen) {
+      this._renderDrumVolumeFields(clamped);
     }
   }
 
@@ -295,7 +309,7 @@ export class SettingsDialogController {
     return normalizeUserSettings({
       clickSound: this._mainScreen?.getClickSound?.() ?? this._savedSettings.clickSound,
       clickVolume: this._mainScreen?.getClickVolumePercent?.() ?? this._savedSettings.clickVolume,
-      drumVolume: this._savedSettings.drumVolume,
+      drumVolume: this._mainScreen?.getDrumVolumePercent?.() ?? this._savedSettings.drumVolume,
       countInBars: this._mainScreen?.getCountInBars?.() ?? this._savedSettings.countInBars,
     });
   }
@@ -306,6 +320,7 @@ export class SettingsDialogController {
     }
     this._mainScreen.setClickSound?.(settings.clickSound);
     this._mainScreen.setClickVolumePercent?.(settings.clickVolume, { notify: false });
+    this._mainScreen.setDrumVolumePercent?.(settings.drumVolume, { notify: false });
     this._mainScreen.setCountInBars?.(settings.countInBars);
   }
 
@@ -334,15 +349,7 @@ export class SettingsDialogController {
     }
 
     this._renderVolumeFields(this._draftSettings.clickVolume);
-
-    const drumSlider = d.getElementById('settings-drum-volume');
-    const drumValueEl = d.getElementById('settings-drum-volume-value');
-    if (drumSlider) {
-      drumSlider.value = String(this._draftSettings.drumVolume);
-    }
-    if (drumValueEl) {
-      drumValueEl.textContent = `${this._draftSettings.drumVolume}%`;
-    }
+    this._renderDrumVolumeFields(this._draftSettings.drumVolume);
 
     const countInSelect = d.getElementById('settings-count-in');
     if (countInSelect) {
@@ -356,6 +363,20 @@ export class SettingsDialogController {
     }
     const slider = this._documentObj.getElementById('settings-click-volume');
     const valueEl = this._documentObj.getElementById('settings-click-volume-value');
+    if (slider) {
+      slider.value = String(volumePercent);
+    }
+    if (valueEl) {
+      valueEl.textContent = `${volumePercent}%`;
+    }
+  }
+
+  _renderDrumVolumeFields(volumePercent) {
+    if (!this._documentObj) {
+      return;
+    }
+    const slider = this._documentObj.getElementById('settings-drum-volume');
+    const valueEl = this._documentObj.getElementById('settings-drum-volume-value');
     if (slider) {
       slider.value = String(volumePercent);
     }
@@ -434,6 +455,14 @@ export class SettingsDialogController {
       this._mainScreen?.setClickVolumePercent?.(nextVol, { notify: false });
       this._setFeedback('', 'none');
     };
+    const onDrumVolumeInput = (event) => {
+      const nextVol = normalizeVolumePercent(event.target?.value, this._draftSettings.drumVolume);
+      this._draftSettings.drumVolume = nextVol;
+      this._renderDrumVolumeFields(nextVol);
+      // メイン画面のドラム音量スライダーとエンジンへ即時反映（API 送信は OK / 適用押下時のみ）
+      this._mainScreen?.setDrumVolumePercent?.(nextVol, { notify: false });
+      this._setFeedback('', 'none');
+    };
     const onCountInChange = (event) => {
       const nextCountIn = normalizeCountInBars(event.target?.value);
       this._draftSettings.countInBars = nextCountIn;
@@ -456,6 +485,7 @@ export class SettingsDialogController {
     d.getElementById('btn-preview-click')?.addEventListener('click', onPreviewClick);
     d.getElementById('settings-click-sound')?.addEventListener('change', onClickSoundChange);
     d.getElementById('settings-click-volume')?.addEventListener('input', onClickVolumeInput);
+    d.getElementById('settings-drum-volume')?.addEventListener('input', onDrumVolumeInput);
     d.getElementById('settings-count-in')?.addEventListener('change', onCountInChange);
     d.addEventListener?.('keydown', onKeyDown);
 
@@ -468,6 +498,7 @@ export class SettingsDialogController {
       onPreviewClick,
       onClickSoundChange,
       onClickVolumeInput,
+      onDrumVolumeInput,
       onCountInChange,
       onKeyDown,
     };

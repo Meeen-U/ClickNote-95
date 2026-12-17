@@ -254,21 +254,43 @@
                     <img src="./img/ui-drum.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
                     <span>ドラム</span>
                   </legend>
-                  <div class="cn95-setting-row cn95-space-between">
-                    <label class="cn95-check-label">
-                      <input type="checkbox" id="drum-enabled" disabled> ドラム ON
+                  <div class="cn95-setting-row cn95-drum-toggles">
+                    <label class="cn95-check-label" for="drum-enabled">
+                      <input type="checkbox" id="drum-enabled"> ドラム ON
                     </label>
-                    <select id="drum-pattern" class="form-control form-control-sm cn95-select" disabled>
-                      <option>（優先順位2でジャンル確定後に追加）</option>
-                    </select>
+                    <label class="cn95-check-label cn95-drum-overlay-label" for="drum-click-overlay">
+                      <input type="checkbox" id="drum-click-overlay"> クリックも重ねる
+                    </label>
+                  </div>
+                  <div class="cn95-setting-row cn95-drum-selects">
+                    <label for="drum-pattern" class="cn95-drum-field">
+                      <span class="cn95-drum-field-label">パターン</span>
+                      <select id="drum-pattern" class="form-control form-control-sm cn95-select cn95-drum-select" aria-label="ドラムパターン">
+                        <option value="8beat_1">01: 8beat_1 (4/4)</option>
+                      </select>
+                    </label>
+                    <label for="drum-fill-interval" class="cn95-drum-field">
+                      <span class="cn95-drum-field-label">フィルイン</span>
+                      <select id="drum-fill-interval" class="form-control form-control-sm cn95-select cn95-drum-select" aria-label="フィルイン間隔">
+                        <option value="0">OFF</option>
+                        <option value="4" selected>4小節ごと</option>
+                        <option value="8">8小節ごと</option>
+                        <option value="16">16小節ごと</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="cn95-setting-row">
+                    <label for="drum-humanize" class="cn95-label">揺らぎ</label>
+                    <input id="drum-humanize" type="range" class="cn95-slider" min="0" max="100" value="0">
+                    <span class="cn95-value-badge" id="drum-humanize-value">0%</span>
                   </div>
                   <div class="cn95-setting-row">
                     <label for="drum-volume" class="cn95-label cn95-icon-inline">
                       <img src="./img/ui-volume.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
                       <span>音量</span>
                     </label>
-                    <input id="drum-volume" type="range" class="cn95-slider" min="0" max="100" value="70" disabled>
-                    <span class="cn95-value-badge">70%</span>
+                    <input id="drum-volume" type="range" class="cn95-slider" min="0" max="100" value="80">
+                    <span class="cn95-value-badge" id="drum-volume-value">80%</span>
                   </div>
                 </fieldset>
               </div>
@@ -592,13 +614,10 @@
           </div>
 
           <div class="cn95-settings-row">
-            <label for="settings-drum-volume" class="cn95-settings-label is-disabled">ドラム音量</label>
-            <div class="cn95-settings-drum-col">
-              <div class="cn95-settings-slider-row">
-                <input id="settings-drum-volume" type="range" class="cn95-slider" min="0" max="100" value="80" disabled>
-                <span class="cn95-value-badge is-disabled" id="settings-drum-volume-value">80%</span>
-              </div>
-              <span class="cn95-settings-note">※優先順位2（Sprint 6）で有効化予定</span>
+            <label for="settings-drum-volume" class="cn95-settings-label">ドラム音量</label>
+            <div class="cn95-settings-slider-row">
+              <input id="settings-drum-volume" type="range" class="cn95-slider" min="0" max="100" value="80">
+              <span class="cn95-value-badge" id="settings-drum-volume-value">80%</span>
             </div>
           </div>
         </fieldset>

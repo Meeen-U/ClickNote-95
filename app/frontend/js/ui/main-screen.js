@@ -59,6 +59,7 @@ import {
   isSubdivisionAllowed,
   isSwingApplicable,
 } from '../audio/metronome-engine.js';
+import { DRUM_PATTERNS } from '../audio/drum-patterns.js';
 import { TapTempoEstimator } from '../audio/tap-tempo.js';
 import {
   DEFAULT_SILENT_BARS,
@@ -94,11 +95,17 @@ const MAX_VOLUME_PERCENT = 100;
 const TRAINER_BPM_LOCK_REASON = 'テンポトレーナー再生中は手動BPM変更できません';
 
 export class MainScreen {
-  constructor({ onPlaybackStart = null, onPlaybackStop = null, onVolumeChange = null } = {}) {
+  constructor({
+    onPlaybackStart = null,
+    onPlaybackStop = null,
+    onVolumeChange = null,
+    onDrumVolumeChange = null,
+  } = {}) {
     // --- 外部連携コールバック（練習時間トラッカー・設定ダイアログ等） ---
     this.onPlaybackStart = typeof onPlaybackStart === 'function' ? onPlaybackStart : null;
     this.onPlaybackStop = typeof onPlaybackStop === 'function' ? onPlaybackStop : null;
     this.onVolumeChange = typeof onVolumeChange === 'function' ? onVolumeChange : null;
+    this.onDrumVolumeChange = typeof onDrumVolumeChange === 'function' ? onDrumVolumeChange : null;
 
     // --- パネル要素（他タブ表示中のショートカット抑止判定にも使用） ---
     this.panelMainEl = document.getElementById('panel-main');
@@ -150,19 +157,31 @@ export class MainScreen {
     this.muteSoundBarsInput = document.getElementById('mute-sound-bars');
     this.muteSilentBarsInput = document.getElementById('mute-silent-bars');
 
+    // --- ドラム要素 ---
+    this.drumEnabledCheckbox = document.getElementById('drum-enabled');
+    this.drumClickOverlayCheckbox = document.getElementById('drum-click-overlay');
+    this.drumPatternSelect = document.getElementById('drum-pattern');
+    this.drumFillIntervalSelect = document.getElementById('drum-fill-interval');
+    this.drumHumanizeSlider = document.getElementById('drum-humanize');
+    this.drumHumanizeValueEl = document.getElementById('drum-humanize-value');
+    this.drumVolumeInput = document.getElementById('drum-volume');
+    this.drumVolumeValueEl = document.getElementById('drum-volume-value');
+
     // --- エンジン・推定器インスタンス ---
-    // HTML側の初期BPM・初期拍子・初期音量（%）・トレーナー初期設定・消音小節初期設定を読み取り、音声エンジンを初期化する
+    // HTML側の初期BPM・初期拍子・初期音量（%）・トレーナー初期設定・消音小節初期設定・ドラム初期設定を読み取り、音声エンジンを初期化する
     const initialBpm = this._readInitialBpm();
     const initialTimeSig = this._readInitialTimeSignature();
     const initialVolumePercent = this._readVolumePercent();
     const initialTrainerConfig = this._readInitialTrainerConfig();
     const initialMuteBarsConfig = this._readInitialMuteBarsConfig();
+    const initialDrumConfig = this._readInitialDrumConfig();
     this.engine = new MetronomeEngine({
       bpm: initialTrainerConfig.enabled ? initialTrainerConfig.startBpm : initialBpm,
       timeSignature: initialTimeSig,
       volume: initialVolumePercent / 100,
       tempoTrainer: initialTrainerConfig,
       muteBars: initialMuteBarsConfig,
+      drum: initialDrumConfig,
     });
     // タップテンポ推定器（直近間隔の移動平均からBPMを算出・3.5秒以上空くと自動リセット）
     this.tapTempo = new TapTempoEstimator();
@@ -187,6 +206,7 @@ export class MainScreen {
    * 初期表示の同期とイベント登録を行う
    */
   init() {
+    this._populateDrumPatternOptions();
     this.render();
     this.bindEvents();
   }
@@ -199,6 +219,7 @@ export class MainScreen {
     this._syncRhythmControls();
     this._syncTrainerControls();
     this._syncMuteBarsControls();
+    this._syncDrumControls();
     this._syncPlaybackLocks();
     this._renderPlayButton();
     this._renderVolume(Math.round(this.engine.getVolume() * 100));
@@ -219,6 +240,7 @@ export class MainScreen {
     this._bindRhythmSettingEvents();
     this._bindTrainerEvents();
     this._bindMuteBarsEvents();
+    this._bindDrumEvents();
     this._bindVolumeEvents();
     this._bindShortcutEvents();
   }
@@ -451,6 +473,70 @@ export class MainScreen {
     }
   }
 
+  /**
+   * ドラム設定UI（ON/OFF・クリック重ね鳴らし・パターン・フィルイン・揺らぎ・音量）のイベントを登録する
+   */
+  _bindDrumEvents() {
+    if (this.drumEnabledCheckbox) {
+      this.drumEnabledCheckbox.addEventListener('change', () => {
+        const prevTimeSig = this.engine.getTimeSignature();
+        this.engine.setDrumEnabled(this.drumEnabledCheckbox.checked);
+        if (this.engine.getTimeSignature() !== prevTimeSig) {
+          this._syncRhythmControls();
+          this.updateBeatIndicator(
+            this.engine.isPlaying ? this.engine.currentBeat : null,
+            this.engine.currentBar,
+          );
+        }
+        this._syncDrumControls();
+      });
+    }
+
+    if (this.drumClickOverlayCheckbox) {
+      this.drumClickOverlayCheckbox.addEventListener('change', () => {
+        this.engine.setDrumClickOverlay(this.drumClickOverlayCheckbox.checked);
+        this._syncDrumControls();
+      });
+    }
+
+    if (this.drumPatternSelect) {
+      this.drumPatternSelect.addEventListener('change', () => {
+        const prevTimeSig = this.engine.getTimeSignature();
+        this.engine.setDrumPattern(this.drumPatternSelect.value);
+        if (this.engine.getTimeSignature() !== prevTimeSig) {
+          this._syncRhythmControls();
+          this.updateBeatIndicator(
+            this.engine.isPlaying ? this.engine.currentBeat : null,
+            this.engine.currentBar,
+          );
+        }
+        this._syncDrumControls();
+      });
+    }
+
+    if (this.drumFillIntervalSelect) {
+      this.drumFillIntervalSelect.addEventListener('change', () => {
+        this.engine.setDrumFillInterval(Number(this.drumFillIntervalSelect.value));
+        this._syncDrumControls();
+      });
+    }
+
+    if (this.drumHumanizeSlider) {
+      this.drumHumanizeSlider.addEventListener('input', () => {
+        const nextHumanize = this.engine.setDrumHumanize(Number(this.drumHumanizeSlider.value));
+        if (this.drumHumanizeValueEl) {
+          this.drumHumanizeValueEl.textContent = `${nextHumanize}%`;
+        }
+      });
+    }
+
+    if (this.drumVolumeInput) {
+      this.drumVolumeInput.addEventListener('input', () => {
+        this.setDrumVolumePercent(this._readDrumVolumePercent(), { notify: true });
+      });
+    }
+  }
+
   // --- 設定ダイアログ等との外部連携メソッド ---
 
   /**
@@ -481,6 +567,40 @@ export class MainScreen {
     this._renderVolume(clamped);
     if (notify && this.onVolumeChange) {
       this.onVolumeChange(clamped);
+    }
+    return clamped;
+  }
+
+  /**
+   * 現在のドラム音量（0〜100 の整数％）を返す
+   * @returns {number}
+   */
+  getDrumVolumePercent() {
+    return Math.round(this.engine.getDrumVolume() * 100);
+  }
+
+  /**
+   * ドラム音量（0〜100 の整数％）を設定し、エンジンおよびメイン画面スライダー・表示を同期する。
+   *
+   * @param {number|string} percent
+   * @param {{ notify?: boolean }} [options]
+   * @returns {number} 反映後のドラム音量（0〜100）
+   */
+  setDrumVolumePercent(percent, { notify = false } = {}) {
+    const num = Number(percent);
+    if (!Number.isFinite(num)) {
+      return this.getDrumVolumePercent();
+    }
+    const clamped = Math.min(MAX_VOLUME_PERCENT, Math.max(MIN_VOLUME_PERCENT, Math.round(num)));
+    this.engine.setDrumVolume(clamped / 100);
+    if (this.drumVolumeInput) {
+      this.drumVolumeInput.value = String(clamped);
+    }
+    if (this.drumVolumeValueEl) {
+      this.drumVolumeValueEl.textContent = `${clamped}%`;
+    }
+    if (notify && this.onDrumVolumeChange) {
+      this.onDrumVolumeChange(clamped);
     }
     return clamped;
   }
@@ -1044,6 +1164,7 @@ export class MainScreen {
   onTimeSignatureChange(timeSig) {
     this.engine.setTimeSignature(timeSig);
     this._syncRhythmControls();
+    this._syncDrumControls();
     this.updateBeatIndicator(
       this.engine.isPlaying ? this.engine.currentBeat : null,
       this.engine.currentBar,
@@ -1603,6 +1724,101 @@ export class MainScreen {
       soundBars,
       silentBars,
     };
+  }
+
+  // --- ドラム設定UI同期・パターン動的構築 ---
+
+  /**
+   * ドラムパターン選択セレクト（#drum-pattern）へ全40件のパターン定義を動的構築する
+   */
+  _populateDrumPatternOptions() {
+    if (
+      !this.drumPatternSelect ||
+      typeof document.createElement !== 'function' ||
+      typeof this.drumPatternSelect.appendChild !== 'function'
+    ) {
+      return;
+    }
+
+    this.drumPatternSelect.innerHTML = '';
+    for (const pattern of DRUM_PATTERNS) {
+      const option = document.createElement('option');
+      option.value = pattern.id;
+      option.textContent = pattern.label;
+      this.drumPatternSelect.appendChild(option);
+    }
+  }
+
+  /**
+   * ドラム設定UI全体（ON/OFF・クリック重ね鳴らし・パターン・フィルイン・揺らぎ・音量）をエンジン状態に同期する
+   */
+  _syncDrumControls() {
+    const config = this.engine.getDrumConfig();
+
+    if (this.drumEnabledCheckbox) {
+      this.drumEnabledCheckbox.checked = config.enabled;
+    }
+    if (this.drumClickOverlayCheckbox) {
+      this.drumClickOverlayCheckbox.checked = config.clickOverlay;
+    }
+    if (this.drumPatternSelect) {
+      this.drumPatternSelect.value = config.patternId;
+    }
+    if (this.drumFillIntervalSelect) {
+      this.drumFillIntervalSelect.value = String(config.fillInterval);
+    }
+    if (this.drumHumanizeSlider) {
+      this.drumHumanizeSlider.value = String(config.humanize);
+    }
+    if (this.drumHumanizeValueEl) {
+      this.drumHumanizeValueEl.textContent = `${config.humanize}%`;
+    }
+    const drumVolumePercent = Math.round(config.volume * 100);
+    if (this.drumVolumeInput) {
+      this.drumVolumeInput.value = String(drumVolumePercent);
+    }
+    if (this.drumVolumeValueEl) {
+      this.drumVolumeValueEl.textContent = `${drumVolumePercent}%`;
+    }
+  }
+
+  /**
+   * 初期化時にHTML上のドラム設定要素から初期設定オブジェクトを読み取る。
+   * 要素が存在しないテスト環境等でもデフォルト値へ安全にフォールバックする。
+   *
+   * @returns {{ enabled: boolean, clickOverlay: boolean, patternId?: string, fillInterval?: number, humanize?: number, volume: number }}
+   */
+  _readInitialDrumConfig() {
+    const config = {
+      enabled: Boolean(this.drumEnabledCheckbox?.checked),
+      clickOverlay: Boolean(this.drumClickOverlayCheckbox?.checked),
+      volume: this._readDrumVolumePercent() / 100,
+    };
+    if (this.drumPatternSelect?.value) {
+      config.patternId = this.drumPatternSelect.value;
+    }
+    if (this.drumFillIntervalSelect?.value !== undefined && this.drumFillIntervalSelect.value !== '') {
+      config.fillInterval = Number(this.drumFillIntervalSelect.value);
+    }
+    if (this.drumHumanizeSlider?.value !== undefined && this.drumHumanizeSlider.value !== '') {
+      config.humanize = Number(this.drumHumanizeSlider.value);
+    }
+    return config;
+  }
+
+  /**
+   * ドラム音量スライダーの現在値を読み取り、0〜100 の整数として返す
+   * @returns {number}
+   */
+  _readDrumVolumePercent() {
+    if (!this.drumVolumeInput) {
+      return DEFAULT_VOLUME_PERCENT;
+    }
+    const raw = Number(this.drumVolumeInput.value);
+    if (!Number.isFinite(raw)) {
+      return DEFAULT_VOLUME_PERCENT;
+    }
+    return Math.min(MAX_VOLUME_PERCENT, Math.max(MIN_VOLUME_PERCENT, Math.round(raw)));
   }
 
   /**

@@ -41,6 +41,7 @@ ClickNote-95/
 │   ├── frontend/       # フロントエンド（Windows 95風UI、Vanilla JS / ES Modules）
 │   │   ├── css/        # スタイルシート（bootstrap.min.css, w95.css, app.css）
 │   │   ├── js/         # フロントエンド JS モジュール
+│   │   ├── audio/      # ドラム音源サンプル（Salamander Drumkit / CC-BY-SA-3.0、LICENSE.txt 同梱）
 │   │   ├── img/        # 自作アイコン・バッジ画像（clicknote95-icon-256.png 等）
 │   │   └── index.html  # エントリーポイント（Windows 95風土台画面）
 │   └── backend/        # バックエンドAPI（Python / FastAPI、PostgreSQL接続・認証）
