@@ -1,0 +1,11 @@
+Salamander Drumkit (Selected & MP3-encoded Multi-Velocity Samples)
+
+Original Author: Alexander Holm
+Source Repository: https://github.com/studiorack/salamander-drumkit
+Original Format: 48 kHz / 24-bit FLAC (Samples/*_OH_*.flac)
+Adaptation in ClickNote 95: Selected 22 multi-velocity acoustic drum samples trimmed for low-latency Web Audio playback and encoded to 44.1 kHz / 128 kbps MP3.
+
+License: Creative Commons Attribution-ShareAlike 3.0 Unported (CC-BY-SA-3.0)
+https://creativecommons.org/licenses/by-sa/3.0/
+
+You are free to share and adapt these audio samples under the terms of CC-BY-SA-3.0, provided appropriate credit is given and derivative audio samples are distributed under the same license.
