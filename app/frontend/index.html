@@ -371,9 +371,15 @@
                   <!-- 月切替ヘッダー -->
                   <div class="cn95-heatmap-header">
                     <div class="cn95-heatmap-nav">
-                      <button type="button" id="btn-heatmap-prev" class="btn btn-primary cn95-heatmap-nav-btn" aria-label="前月へ">◀ 前月</button>
+                      <button type="button" id="btn-heatmap-prev" class="btn btn-primary cn95-heatmap-nav-btn cn95-icon-inline" aria-label="前月へ">
+                        <img src="./img/ui-arrow-left.svg" alt="" class="cn95-pixel-icon" width="12" height="12">
+                        <span>前月</span>
+                      </button>
                       <strong id="heatmap-month-label" class="cn95-heatmap-month-label" aria-live="polite">----年--月</strong>
-                      <button type="button" id="btn-heatmap-next" class="btn btn-primary cn95-heatmap-nav-btn" aria-label="次月へ">次月 ▶</button>
+                      <button type="button" id="btn-heatmap-next" class="btn btn-primary cn95-heatmap-nav-btn cn95-icon-inline" aria-label="次月へ">
+                        <span>次月</span>
+                        <img src="./img/ui-arrow-right.svg" alt="" class="cn95-pixel-icon" width="12" height="12">
+                      </button>
                     </div>
                     <button type="button" id="btn-heatmap-today" class="btn btn-primary cn95-heatmap-today-btn">今月</button>
                   </div>
