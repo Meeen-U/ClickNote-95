@@ -116,6 +116,7 @@ function createFakeSettingsDocument() {
 function createFakeMainScreen(initial = {}) {
   let clickSound = initial.clickSound ?? 'electronic';
   let clickVolume = initial.clickVolume ?? 80;
+  let drumVolume = initial.drumVolume ?? 80;
   let countInBars = initial.countInBars ?? 0;
   const previews = [];
 
@@ -130,6 +131,11 @@ function createFakeMainScreen(initial = {}) {
     setClickVolumePercent: (v) => {
       clickVolume = v;
       return clickVolume;
+    },
+    getDrumVolumePercent: () => drumVolume,
+    setDrumVolumePercent: (v) => {
+      drumVolume = v;
+      return drumVolume;
     },
     getCountInBars: () => countInBars,
     setCountInBars: (b) => {
@@ -331,6 +337,110 @@ describe('SettingsDialogController 動作', () => {
     assert.equal(doc.elements['settings-feedback'].hidden, false);
     assert.equal(doc.elements['settings-feedback'].classList.contains('is-error'), true);
     assert.match(doc.elements['settings-feedback'].textContent, /ログオン/);
+
+    controller.destroy();
+  });
+
+  test('ドラム音量の双方向同期・キャンセル復元・適用/OKでのDB保存・loadFromServer反映が仕様通り動作する', async () => {
+    const doc = createFakeSettingsDocument();
+    const mainScreen = createFakeMainScreen({ drumVolume: 80 });
+    const putCalls = [];
+
+    const controller = new SettingsDialogController({
+      mainScreen,
+      documentObj: doc,
+      api: {
+        getUserSettings: async () => ({
+          ok: true,
+          status: 200,
+          settings: {
+            click_sound: 'electronic',
+            click_volume: 80,
+            drum_volume: 65,
+            count_in_bars: 0,
+          },
+        }),
+        updateUserSettings: async (payload) => {
+          putCalls.push({ ...payload });
+          return {
+            ok: true,
+            status: 200,
+            settings: {
+              click_sound: payload.clickSound,
+              click_volume: payload.clickVolume,
+              drum_volume: payload.drumVolume,
+              count_in_bars: payload.countInBars,
+            },
+          };
+        },
+      },
+    });
+
+    controller.init();
+
+    // 1. loadFromServer() でサーバー保存済みの drum_volume=65 がメイン画面とダイアログへ反映される
+    await controller.loadFromServer();
+    assert.equal(mainScreen.getDrumVolumePercent(), 65);
+    assert.equal(doc.elements['settings-drum-volume'].value, '65');
+    assert.equal(doc.elements['settings-drum-volume-value'].textContent, '65%');
+
+    // 2. ダイアログを開く → 開いた時点のドラム音量(65%)がベースラインになる
+    controller.open();
+    assert.equal(controller.isOpen(), true);
+    assert.equal(doc.elements['settings-drum-volume'].value, '65');
+    assert.equal(doc.elements['settings-drum-volume-value'].textContent, '65%');
+
+    // 3. メイン画面のドラム音量変更（syncDrumVolumeFromMain）が開いているダイアログへ同期される
+    mainScreen.setDrumVolumePercent(45);
+    controller.syncDrumVolumeFromMain(45);
+    assert.equal(doc.elements['settings-drum-volume'].value, '45');
+    assert.equal(doc.elements['settings-drum-volume-value'].textContent, '45%');
+
+    // 4. ダイアログの #settings-drum-volume 操作がメイン画面へ即時反映される一方、API送信はされない
+    doc.elements['settings-drum-volume'].value = '92';
+    doc.elements['settings-drum-volume'].dispatch('input');
+    assert.equal(mainScreen.getDrumVolumePercent(), 92);
+    assert.equal(doc.elements['settings-drum-volume-value'].textContent, '92%');
+    assert.equal(putCalls.length, 0);
+
+    // 5. キャンセル押下で開いた時点のベースライン(65%)へメイン画面ごと復元され、API送信されない
+    doc.elements['btn-settings-cancel'].dispatch('click');
+    assert.equal(controller.isOpen(), false);
+    assert.equal(mainScreen.getDrumVolumePercent(), 65);
+    assert.equal(doc.elements['settings-drum-volume'].value, '65');
+    assert.equal(doc.elements['settings-drum-volume-value'].textContent, '65%');
+    assert.equal(putCalls.length, 0);
+
+    // 6. 再度開いて 55% へ変更し「適用」→ PUT 送信され、開いたままベースラインが 55% に更新される
+    controller.open();
+    doc.elements['settings-drum-volume'].value = '55';
+    doc.elements['settings-drum-volume'].dispatch('input');
+    const applyRes = await controller.apply();
+    assert.equal(applyRes.ok, true);
+    assert.equal(controller.isOpen(), true);
+    assert.equal(putCalls.length, 1);
+    assert.equal(putCalls[0].drumVolume, 55);
+    assert.equal(mainScreen.getDrumVolumePercent(), 55);
+
+    // 7. 適用後に 20% へ変更してからキャンセル → 直前の適用ベースライン(55%)へ復元される
+    doc.elements['settings-drum-volume'].value = '20';
+    doc.elements['settings-drum-volume'].dispatch('input');
+    assert.equal(mainScreen.getDrumVolumePercent(), 20);
+    doc.elements['btn-settings-cancel'].dispatch('click');
+    assert.equal(controller.isOpen(), false);
+    assert.equal(mainScreen.getDrumVolumePercent(), 55);
+    assert.equal(putCalls.length, 1);
+
+    // 8. 再度開いて 85% へ変更し「OK」→ PUT 送信されてダイアログが閉じる
+    controller.open();
+    doc.elements['settings-drum-volume'].value = '85';
+    doc.elements['settings-drum-volume'].dispatch('input');
+    const okRes = await controller.saveAndClose();
+    assert.equal(okRes.ok, true);
+    assert.equal(controller.isOpen(), false);
+    assert.equal(putCalls.length, 2);
+    assert.equal(putCalls[1].drumVolume, 85);
+    assert.equal(mainScreen.getDrumVolumePercent(), 85);
 
     controller.destroy();
   });
