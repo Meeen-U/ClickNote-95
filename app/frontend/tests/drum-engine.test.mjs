@@ -1,5 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   DEFAULT_DRUM_PATTERN_ID,
@@ -16,6 +19,8 @@ import {
   DEFAULT_DRUM_VOLUME,
   DEFAULT_FILL_INTERVAL,
   DEFAULT_HUMANIZE,
+  DEFAULT_SAMPLE_BASE_URL,
+  DRUM_SAMPLE_KEYS,
   DrumEngine,
   MAX_HUMANIZE,
   MAX_HUMANIZE_TIMING_SEC,
@@ -28,6 +33,7 @@ import {
   isPostFillDownbeatFor,
   normalizeFillInterval,
   parseFillInterval,
+  selectSampleSpec,
 } from '../js/audio/drum-engine.js';
 import { MetronomeEngine } from '../js/audio/metronome-engine.js';
 
@@ -863,5 +869,293 @@ describe('MetronomeEngine × DrumEngine 結合動作', () => {
     assert.equal(engine.isTempoTrainerCompleted(), true);
     assert.ok(drumStopCalled >= 1);
     assert.equal(engine.drumEngine._activeNodes.size, 0);
+  });
+});
+
+// ===========================================================================
+// 4. Salamander Drumkit サンプル再生・ハイハットチョーク・先読みキャッシュ
+// ===========================================================================
+
+function createSampleMockAudioContext(initialTime = 1.0) {
+  const stats = {
+    oscs: 0,
+    bufferSources: 0,
+    decodes: 0,
+    compressors: 0,
+  };
+  const bufferSources = [];
+  const gains = [];
+  let compressor = null;
+
+  return {
+    currentTime: initialTime,
+    state: 'running',
+    sampleRate: 44100,
+    destination: { id: 'destination' },
+    stats,
+    bufferSources,
+    gains,
+    getCompressor: () => compressor,
+    async resume() {
+      this.state = 'running';
+    },
+    createGain() {
+      const g = {
+        gain: createMockParam(1),
+        connectedTo: [],
+        connect(target) {
+          this.connectedTo.push(target);
+        },
+        disconnect() {},
+      };
+      gains.push(g);
+      return g;
+    },
+    createDynamicsCompressor() {
+      stats.compressors += 1;
+      compressor = {
+        threshold: createMockParam(0),
+        knee: createMockParam(0),
+        ratio: createMockParam(1),
+        attack: createMockParam(0),
+        release: createMockParam(0),
+        connectedTo: [],
+        connect(target) {
+          this.connectedTo.push(target);
+        },
+        disconnect() {},
+      };
+      return compressor;
+    },
+    createOscillator() {
+      stats.oscs += 1;
+      return {
+        type: 'sine',
+        frequency: createMockParam(440),
+        onended: null,
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    },
+    createBufferSource() {
+      stats.bufferSources += 1;
+      const src = {
+        buffer: null,
+        playbackRate: createMockParam(1),
+        onended: null,
+        connectedGain: null,
+        connect(target) {
+          this.connectedGain = target;
+        },
+        disconnect() {},
+        start(time) {
+          src.startTime = time;
+        },
+        stop(time) {
+          src.stopTime = time;
+        },
+      };
+      bufferSources.push(src);
+      return src;
+    },
+    async decodeAudioData(arrayBuf) {
+      stats.decodes += 1;
+      return { decodedKey: arrayBuf.key };
+    },
+  };
+}
+
+describe('Salamander Drumkit マルチベロシティサンプル再生とハイハットチョーク', () => {
+  test('DRUM_SAMPLE_KEYS が全22キーを含み、実ファイル audio/drums/<key>.mp3 と LICENSE.txt がすべて存在すること', () => {
+    assert.equal(DRUM_SAMPLE_KEYS.length, 22);
+    assert.equal(Object.isFrozen(DRUM_SAMPLE_KEYS), true);
+    assert.equal(DEFAULT_SAMPLE_BASE_URL, './audio/drums');
+
+    const testDir = path.dirname(fileURLToPath(import.meta.url));
+    const drumsDir = path.resolve(testDir, '../audio/drums');
+
+    assert.equal(fs.existsSync(path.join(drumsDir, 'LICENSE.txt')), true, 'LICENSE.txt must exist');
+    for (const key of DRUM_SAMPLE_KEYS) {
+      const mp3Path = path.join(drumsDir, `${key}.mp3`);
+      assert.equal(fs.existsSync(mp3Path), true, `Missing drum sample file: ${key}.mp3`);
+      const stat = fs.statSync(mp3Path);
+      assert.ok(stat.size > 0, `Drum sample file must not be empty: ${key}.mp3`);
+    }
+  });
+
+  test('selectSampleSpec が各楽器のマルチベロシティ・ラウンドロビン・ピッチマッチ・METRO除外を正しく返すこと', () => {
+    // kick / snare の 3 段階ベロシティ切替
+    assert.deepEqual(selectSampleSpec('kick', 0.40), { sampleKey: 'kick-soft', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('kick', 0.70), { sampleKey: 'kick-med', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('kick', 0.90), { sampleKey: 'kick-hard', playbackRate: 1 });
+
+    assert.deepEqual(selectSampleSpec('snare', 0.50), { sampleKey: 'snare-soft', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('snare', 0.80), { sampleKey: 'snare-med', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('snare', 0.85), { sampleKey: 'snare-hard', playbackRate: 1 });
+
+    // ghostSnare の ghost-1 / ghost-2 交互切替
+    assert.deepEqual(selectSampleSpec('ghostSnare', 0.35, { ghostToggle: 0 }), { sampleKey: 'ghost-1', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('ghostSnare', 0.35, { ghostToggle: 1 }), { sampleKey: 'ghost-2', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('ghostSnare', 0.35, { ghostToggle: 2 }), { sampleKey: 'ghost-1', playbackRate: 1 });
+
+    // rim / closedHat / openHat / pedalHat / ride / crash / tomHigh / tomLow
+    assert.deepEqual(selectSampleSpec('rim', 0.75), { sampleKey: 'rim', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('closedHat', 0.50), { sampleKey: 'hihat-closed-soft', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('closedHat', 0.70), { sampleKey: 'hihat-closed-hard', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('openHat', 0.60), { sampleKey: 'hihat-open-soft', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('openHat', 0.75), { sampleKey: 'hihat-open-hard', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('pedalHat', 0.60), { sampleKey: 'hihat-pedal', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('ride', 0.65), { sampleKey: 'ride-soft', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('ride', 0.75), { sampleKey: 'ride-hard', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('crash', 0.65), { sampleKey: 'crash-soft', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('crash', 0.85), { sampleKey: 'crash-hard', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('tomHigh', 0.65), { sampleKey: 'tom-high-soft', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('tomHigh', 0.80), { sampleKey: 'tom-high-hard', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('tomLow', 0.65), { sampleKey: 'tom-low-soft', playbackRate: 1 });
+    assert.deepEqual(selectSampleSpec('tomLow', 0.85), { sampleKey: 'tom-low-hard', playbackRate: 1 });
+
+    // tomMid は tom-high-* + playbackRate 0.82
+    assert.deepEqual(selectSampleSpec('tomMid', 0.65), { sampleKey: 'tom-high-soft', playbackRate: 0.82 });
+    assert.deepEqual(selectSampleSpec('tomMid', 0.85), { sampleKey: 'tom-high-hard', playbackRate: 0.82 });
+
+    // metroHigh / metroLow は null（合成クリックを維持）
+    assert.equal(selectSampleSpec('metroHigh', 0.96), null);
+    assert.equal(selectSampleSpec('metroLow', 0.70), null);
+  });
+
+  test('preloadSamples() の並列先読み・キャッシュ再利用・同時呼び出しPromise共有、および失敗時の合成フォールバックが動作すること', async () => {
+    const ctx = createSampleMockAudioContext(1.0);
+    let fetchCount = 0;
+    const fetchFn = async (url) => {
+      fetchCount += 1;
+      const key = url.split('/').pop().replace('.mp3', '');
+      return {
+        ok: true,
+        async arrayBuffer() {
+          return { key };
+        },
+      };
+    };
+
+    const engine = new DrumEngine({ enabled: true, fetchFn });
+    engine.attachAudioContext(ctx);
+
+    // 同時呼び出しで同一 Promise を共有し、22回のみ fetch されること
+    const p1 = engine.preloadSamples();
+    const p2 = engine.preloadSamples();
+    assert.equal(p1, p2);
+    const [res1, res2] = await Promise.all([p1, p2]);
+    assert.deepEqual(res1, { loaded: 22, total: 22, skipped: false });
+    assert.deepEqual(res2, { loaded: 22, total: 22, skipped: false });
+    assert.equal(fetchCount, 22);
+    assert.equal(ctx.stats.decodes, 22);
+
+    // 2回目呼び出しはキャッシュ再利用で再 fetch しないこと
+    const res3 = await engine.preloadSamples();
+    assert.deepEqual(res3, { loaded: 22, total: 22, skipped: false });
+    assert.equal(fetchCount, 22);
+
+    // 通信失敗時は例外を投げず安全に既存 Web Audio 合成へフォールバックすること
+    const failCtx = createSampleMockAudioContext(1.0);
+    const failEngine = new DrumEngine({
+      enabled: true,
+      fetchFn: async () => {
+        throw new Error('network error');
+      },
+    });
+    failEngine.attachAudioContext(failCtx);
+    const failRes = await failEngine.preloadSamples();
+    assert.deepEqual(failRes, { loaded: 0, total: 22, skipped: false });
+
+    failEngine.scheduleInstrument(1.2, 'kick', 0.9);
+    assert.equal(failCtx.stats.bufferSources, 0);
+    assert.ok(failCtx.stats.oscs >= 1);
+    failEngine.stop();
+
+    // decodeAudioData が無い最小モック環境でも安全にスキップ・フォールバックすること
+    const minCtx = createMinimalMockAudioContext(0.5);
+    const minEngine = new DrumEngine({ enabled: true, fetchFn });
+    minEngine.attachAudioContext(minCtx);
+    const skipRes = await minEngine.preloadSamples();
+    assert.deepEqual(skipRes, { loaded: 0, total: 22, skipped: true });
+    minEngine.scheduleInstrument(0.8, 'snare', 0.85);
+    assert.ok(minCtx.stats.oscs >= 1);
+    minEngine.stop();
+  });
+
+  test('サンプルロード済み環境での再生（DynamicsCompressor接続・playbackRate適用・ラウンドロビン）とハイハットチョークが動作すること', async () => {
+    const ctx = createSampleMockAudioContext(1.0);
+    const fetchFn = async (url) => {
+      const key = url.split('/').pop().replace('.mp3', '');
+      return {
+        ok: true,
+        async arrayBuffer() {
+          return { key };
+        },
+      };
+    };
+
+    const engine = new DrumEngine({ enabled: true, fetchFn });
+    engine.attachAudioContext(ctx);
+
+    // DynamicsCompressor が drumMasterGain → compressor → destination で接続・設定されること
+    const comp = ctx.getCompressor();
+    assert.ok(comp);
+    assert.equal(comp.threshold.value, -10);
+    assert.equal(comp.knee.value, 12);
+    assert.equal(comp.ratio.value, 3);
+    assert.equal(comp.attack.value, 0.003);
+    assert.equal(comp.release.value, 0.12);
+    assert.equal(ctx.gains[0].connectedTo[0], comp);
+    assert.equal(comp.connectedTo[0], ctx.destination);
+
+    await engine.preloadSamples();
+
+    // tomMid が tom-high-hard + playbackRate 0.82 で再生されること
+    engine.scheduleInstrument(1.5, 'tomMid', 0.85);
+    const tomMidSrc = ctx.bufferSources[ctx.bufferSources.length - 1];
+    assert.equal(tomMidSrc.buffer.decodedKey, 'tom-high-hard');
+    assert.equal(tomMidSrc.playbackRate.value, 0.82);
+
+    // ghostSnare が ghost-1 → ghost-2 と交互再生されること
+    engine.scheduleInstrument(1.6, 'ghostSnare', 0.35);
+    const ghost1Src = ctx.bufferSources[ctx.bufferSources.length - 1];
+    engine.scheduleInstrument(1.7, 'ghostSnare', 0.35);
+    const ghost2Src = ctx.bufferSources[ctx.bufferSources.length - 1];
+    assert.equal(ghost1Src.buffer.decodedKey, 'ghost-1');
+    assert.equal(ghost2Src.buffer.decodedKey, 'ghost-2');
+
+    // metroHigh はサンプルを使わず既存のオシレーター合成を使うこと
+    const oscBeforeMetro = ctx.stats.oscs;
+    const bufSrcBeforeMetro = ctx.stats.bufferSources;
+    engine.scheduleInstrument(1.8, 'metroHigh', 0.96);
+    assert.equal(ctx.stats.bufferSources, bufSrcBeforeMetro);
+    assert.equal(ctx.stats.oscs, oscBeforeMetro + 1);
+
+    // ハイハットチョーク（openHat 後に closedHat → 25ms フェードアウト + stop(time + 0.03)）
+    engine.scheduleInstrument(2.0, 'openHat', 0.8);
+    const openSrc1 = ctx.bufferSources[ctx.bufferSources.length - 1];
+    assert.equal(engine._activeOpenHatEntries.size, 1);
+
+    engine.scheduleInstrument(2.25, 'closedHat', 0.7);
+    assert.equal(engine._activeOpenHatEntries.size, 0);
+    assert.ok(Math.abs(openSrc1.stopTime - 2.28) < 1e-6);
+    const chokeExpEvent = openSrc1.connectedGain.gain.events.find((e) => e.type === 'expRamp');
+    assert.ok(chokeExpEvent);
+    assert.equal(chokeExpEvent.val, 0.0001);
+    assert.ok(Math.abs(chokeExpEvent.time - 2.275) < 1e-6);
+
+    // openHat 後に pedalHat でも同様にチョークされること
+    engine.scheduleInstrument(2.5, 'openHat', 0.6);
+    const openSrc2 = ctx.bufferSources[ctx.bufferSources.length - 1];
+    engine.scheduleInstrument(2.75, 'pedalHat', 0.65);
+    assert.equal(engine._activeOpenHatEntries.size, 0);
+    assert.ok(Math.abs(openSrc2.stopTime - 2.78) < 1e-6);
+
+    engine.stop();
+    assert.equal(engine._activeNodes.size, 0);
+    assert.equal(engine._activeOpenHatEntries.size, 0);
   });
 });
