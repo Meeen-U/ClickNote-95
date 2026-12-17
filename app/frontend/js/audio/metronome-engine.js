@@ -32,6 +32,11 @@
  *    _scheduledBeats への拍頭登録と拍・小節進行は維持して復帰拍までのタイム軸と画面同期を保つ。
  */
 
+import { DrumEngine } from './drum-engine.js';
+import {
+  getDefaultPatternForTimeSignature,
+  isPatternCompatibleWithTimeSignature,
+} from './drum-patterns.js';
 import { MuteBarsController } from './mute-bars.js';
 import { TempoTrainer } from './tempo-trainer.js';
 
@@ -347,6 +352,10 @@ export class MetronomeEngine {
     // 消音小節（鳴らす小節と無音小節の周期切り替え）状態管理インスタンス
     this.muteBars = new MuteBarsController(options.muteBars);
 
+    // Web Audio API 合成ドラムエンジンインスタンス
+    this.drumEngine = new DrumEngine(options.drum);
+    this._isSyncingDrumTimeSignature = false;
+
     // スケジューリング設定
     this.lookaheadSec = LOOKAHEAD_SEC;
     this.scheduleIntervalMs = SCHEDULE_INTERVAL_MS;
@@ -499,6 +508,9 @@ export class MetronomeEngine {
     }
     this._activeNodes.clear();
     this._scheduledBeats = [];
+
+    // 予約済み・発音中のドラムノードも漏れなく即時停止・解放する
+    this.drumEngine.stop();
 
     // 手動停止時は未完走としてトレーナーセッションを終了する（currentBpm は停止時点の値を維持）
     if (this.tempoTrainer.isEnabled()) {
@@ -659,6 +671,15 @@ export class MetronomeEngine {
     }
     if (this.currentBeat > this.beatsPerBar) {
       this.currentBeat = 1;
+    }
+
+    // ドラム ON 中に本体拍子が変更された場合、現在パターンが新拍子と非互換なら既定パターンへ自動切替する
+    if (
+      !this._isSyncingDrumTimeSignature &&
+      this.drumEngine.isEnabled() &&
+      !isPatternCompatibleWithTimeSignature(this.drumEngine.getPatternId(), this.timeSignature)
+    ) {
+      this.drumEngine.setPattern(getDefaultPatternForTimeSignature(this.timeSignature));
     }
 
     return this.timeSignature;
@@ -966,6 +987,156 @@ export class MetronomeEngine {
   }
 
   /**
+   * ドラム再生の有効／無効を切り替える。
+   * ON に切り替えた際、現在選択中のパターンが固有拍子を持ち本体拍子と異なる場合は本体拍子を自動切替する。
+   *
+   * @param {boolean} enabled
+   * @returns {boolean}
+   */
+  setDrumEnabled(enabled) {
+    const nextEnabled = this.drumEngine.setEnabled(enabled);
+    if (nextEnabled) {
+      const pattern = this.drumEngine.getPattern();
+      if (pattern.timeSignature !== null && pattern.timeSignature !== this.timeSignature) {
+        this._syncTimeSignatureFromDrum(pattern.timeSignature);
+      }
+    }
+    return nextEnabled;
+  }
+
+  /**
+   * ドラム再生が有効かどうかを返す
+   * @returns {boolean}
+   */
+  isDrumEnabled() {
+    return this.drumEngine.isEnabled();
+  }
+
+  /**
+   * ドラム再生中にクリック音も重ねて鳴らすかを設定する
+   * @param {boolean} enabled
+   * @returns {boolean}
+   */
+  setDrumClickOverlay(enabled) {
+    return this.drumEngine.setClickOverlay(enabled);
+  }
+
+  /**
+   * ドラム再生中のクリック重ね鳴らしが有効かどうかを返す
+   * @returns {boolean}
+   */
+  isDrumClickOverlayEnabled() {
+    return this.drumEngine.isClickOverlayEnabled();
+  }
+
+  /**
+   * ドラムのリズムパターンを設定する。
+   * 固有拍子を持つパターンの場合は本体の拍子を自動切替する（#40 METRO は本体拍子を維持）。
+   *
+   * @param {string} patternId
+   * @returns {string} 反映後のパターンID
+   */
+  setDrumPattern(patternId) {
+    const nextId = this.drumEngine.setPattern(patternId);
+    const pattern = this.drumEngine.getPattern();
+    if (pattern.timeSignature !== null && pattern.timeSignature !== this.timeSignature) {
+      this._syncTimeSignatureFromDrum(pattern.timeSignature);
+    }
+    return nextId;
+  }
+
+  /**
+   * 現在選択中のドラムパターンIDを返す
+   * @returns {string}
+   */
+  getDrumPatternId() {
+    return this.drumEngine.getPatternId();
+  }
+
+  /**
+   * 現在選択中のドラムパターン定義オブジェクトを返す
+   */
+  getDrumPattern() {
+    return this.drumEngine.getPattern();
+  }
+
+  /**
+   * ドラム音量（0.0〜1.0）を設定する
+   * @param {number} volume
+   * @returns {number} 反映後のドラム音量
+   */
+  setDrumVolume(volume) {
+    return this.drumEngine.setVolume(volume);
+  }
+
+  /**
+   * 現在のドラム音量（0.0〜1.0）を返す
+   * @returns {number}
+   */
+  getDrumVolume() {
+    return this.drumEngine.getVolume();
+  }
+
+  /**
+   * ドラムのフィルイン間隔（0 | 4 | 8 | 16 小節）を設定する
+   * @param {number} bars
+   * @returns {number} 反映後のフィルイン間隔
+   */
+  setDrumFillInterval(bars) {
+    this.drumEngine.setFillInterval(bars);
+    return this.drumEngine.getFillInterval();
+  }
+
+  /**
+   * 現在のドラムフィルイン間隔を返す
+   * @returns {number}
+   */
+  getDrumFillInterval() {
+    return this.drumEngine.getFillInterval();
+  }
+
+  /**
+   * ドラムの人間っぽい揺らぎ率（0〜100%）を設定する
+   * @param {number} percent
+   * @returns {number} 反映後の揺らぎ率
+   */
+  setDrumHumanize(percent) {
+    this.drumEngine.setHumanize(percent);
+    return this.drumEngine.getHumanize();
+  }
+
+  /**
+   * 現在のドラム揺らぎ率（0〜100%）を返す
+   * @returns {number}
+   */
+  getDrumHumanize() {
+    return this.drumEngine.getHumanize();
+  }
+
+  /**
+   * 現在のドラム設定スナップショットを返す
+   */
+  getDrumConfig() {
+    return this.drumEngine.getConfig();
+  }
+
+  /**
+   * ドラム側のパターン拍子に合わせて本体拍子を更新する内部ヘルパー（再帰ループ防止付き）
+   * @param {string} timeSig
+   */
+  _syncTimeSignatureFromDrum(timeSig) {
+    if (this._isSyncingDrumTimeSignature) {
+      return;
+    }
+    this._isSyncingDrumTimeSignature = true;
+    try {
+      this.setTimeSignature(timeSig);
+    } finally {
+      this._isSyncingDrumTimeSignature = false;
+    }
+  }
+
+  /**
    * 指定した AudioContext 時刻に1発のクリック音を合成・予約する。
    * 後方互換のため boolean（true: 'accent', false: 'normal'）も受け付ける。
    *
@@ -1255,6 +1426,11 @@ export class MetronomeEngine {
       return;
     }
 
+    // テスト等で外部注入された AudioContext にもドラムエンジンを確実に接続する
+    if (this.drumEngine.audioContext !== this.audioContext) {
+      this.drumEngine.attachAudioContext(this.audioContext);
+    }
+
     // すでに完走自動停止が予約されている場合は新規の拍を一切予約せず、到達時刻になったら停止を確定する
     if (this._pendingAutoStopTime !== null) {
       if (this.audioContext.currentTime >= this._pendingAutoStopTime) {
@@ -1317,17 +1493,32 @@ export class MetronomeEngine {
       const quarterSeconds = 60.0 / activeBpm;
       const secondsPerBeat = this.beatUnit === 8 ? quarterSeconds * 0.5 : quarterSeconds;
 
-      // カウントイン中は消音小節を評価せず必ずクリック音を鳴らし、本演奏から消音小節サイクルを適用する
+      // カウントイン中は消音小節・ドラムを評価せず必ずクリック音を鳴らし、本演奏から適用する
       const shouldMute = isCountIn ? false : this.muteBars.evaluateBar(bar).isMuted;
       if (!shouldMute) {
-        // 1カウント内の細分オフセット（拍頭およびウラ音）をすべて予約する
-        const offsets = computeSubdivisionOffsets(this.timeSignature, this.subdivision, this.swing);
-        for (let subIndex = 0; subIndex < offsets.length; subIndex += 1) {
-          const clickTime = beatStartTime + offsets[subIndex] * secondsPerBeat;
-          const clickType = subIndex === 0
-            ? (isAccent ? 'accent' : 'normal')
-            : 'subdivision';
-          this.scheduleClick(clickTime, clickType);
+        const isDrumActiveForBeat = !isCountIn && this.drumEngine.isEnabled();
+        if (isDrumActiveForBeat) {
+          this.drumEngine.scheduleBeat({
+            bar,
+            beat,
+            beatStartTime,
+            secondsPerBeat,
+            beatsPerBar: this.beatsPerBar,
+          });
+        }
+
+        // ドラム ON 時は「クリックも重ねる」が有効な場合のみクリック音を同時予約する
+        const shouldScheduleClick = !isDrumActiveForBeat || this.drumEngine.isClickOverlayEnabled();
+        if (shouldScheduleClick) {
+          // 1カウント内の細分オフセット（拍頭およびウラ音）をすべて予約する
+          const offsets = computeSubdivisionOffsets(this.timeSignature, this.subdivision, this.swing);
+          for (let subIndex = 0; subIndex < offsets.length; subIndex += 1) {
+            const clickTime = beatStartTime + offsets[subIndex] * secondsPerBeat;
+            const clickType = subIndex === 0
+              ? (isAccent ? 'accent' : 'normal')
+              : 'subdivision';
+            this.scheduleClick(clickTime, clickType);
+          }
         }
       }
 
@@ -1387,6 +1578,7 @@ export class MetronomeEngine {
 
     this.tempoTrainer.stopSession({ completed: true });
     this.muteBars.stopSession();
+    this.drumEngine.stop();
     this.currentBpm = this.tempoTrainer.getEndBpm();
     this._scheduledBpm = this.currentBpm;
     this._activeTrainerStage = this.tempoTrainer.getStageSnapshot();
@@ -1407,6 +1599,7 @@ export class MetronomeEngine {
       this.masterGain.gain.setValueAtTime(this.volume, this.audioContext.currentTime);
       this.masterGain.connect(this.audioContext.destination);
     }
+    this.drumEngine.attachAudioContext(this.audioContext);
   }
 
   /**
