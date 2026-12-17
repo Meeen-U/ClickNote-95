@@ -163,10 +163,20 @@ body.cn95-desktop {
 }
 
 .cn95-nav-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
   border-bottom: none;
   gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.cn95-nav-tabs .nav-item {
+  flex: 0 0 auto;
+  background: transparent;
+  border: none;
+  border-radius: 0;
 }
 
 .cn95-tabs-settings-btn {
@@ -178,9 +188,14 @@ body.cn95-desktop {
   white-space: nowrap;
 }
 
-.cn95-nav-tabs .nav-link {
+/* w95.css の .nav-tabs .nav-item .nav-link (0,3,0) に負けない詳細度で上書きする */
+.cn95-nav-tabs .nav-item .nav-link {
   padding: 4px 12px;
+  margin-bottom: 0;
   font-size: 13px;
+  font-style: normal;
+  line-height: 1.35;
+  white-space: nowrap;
   color: #000000;
   background-color: #b4b4b4;
   border-radius: 0;
@@ -190,12 +205,27 @@ body.cn95-desktop {
   border-bottom: none;
 }
 
-.cn95-nav-tabs .nav-link.active {
+.cn95-nav-tabs .nav-item .nav-link:hover {
+  color: #000000;
+  border-top-color: var(--cn95-border-light);
+  border-left-color: var(--cn95-border-light);
+  border-right-color: var(--cn95-border-darker);
+}
+
+.cn95-nav-tabs .nav-item .nav-link.active,
+.cn95-nav-tabs .nav-item:not(:first-child) .nav-link.active {
   background-color: var(--cn95-surface);
+  color: #000000;
   font-weight: 700;
   position: relative;
   top: 2px;
   padding-bottom: 6px;
+  border-left: 2px solid var(--cn95-border-light);
+  border-right: 2px solid var(--cn95-border-darker);
+}
+
+.cn95-nav-tabs .nav-item .nav-link.active::after {
+  display: none;
 }
 
 /* 本文 */
@@ -1346,14 +1376,40 @@ body.cn95-desktop {
 }
 
 @media (max-width: 480px) {
-  .cn95-nav-tabs .nav-link {
+  .cn95-tabs-bar {
+    padding: 6px 6px 0;
+  }
+
+  .cn95-tabs-bar-inner {
+    gap: 6px;
+  }
+
+  .cn95-nav-tabs .nav-item .nav-link {
     padding: 4px 8px;
     font-size: 12px;
+    gap: 4px;
+  }
+
+  .cn95-nav-tabs .nav-item .nav-link.active,
+  .cn95-nav-tabs .nav-item:not(:first-child) .nav-link.active {
+    padding-bottom: 6px;
+  }
+
+  .cn95-nav-tabs .nav-item .nav-link .cn95-pixel-icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .cn95-tabs-settings-label {
+    display: none;
   }
 
   .cn95-tabs-settings-btn {
-    padding: 3px 8px;
-    font-size: 11px;
+    min-width: 30px;
+    min-height: 28px;
+    padding: 4px 7px;
+    justify-content: center;
+    gap: 0;
   }
 
   .cn95-modal-overlay {
@@ -1390,5 +1446,38 @@ body.cn95-desktop {
     flex: 1 1 0;
     min-width: 0;
     padding: 6px 8px;
+  }
+}
+
+/* 極小画面幅（iPhone SE 初代 320px 等）でもタブバーを1行に収める */
+@media (max-width: 360px) {
+  .cn95-tabs-bar {
+    padding: 6px 4px 0;
+  }
+
+  .cn95-tabs-bar-inner {
+    gap: 4px;
+  }
+
+  .cn95-nav-tabs .nav-item .nav-link {
+    padding: 4px 6px;
+    font-size: 11px;
+    gap: 3px;
+  }
+
+  .cn95-nav-tabs .nav-item .nav-link.active,
+  .cn95-nav-tabs .nav-item:not(:first-child) .nav-link.active {
+    padding-bottom: 6px;
+  }
+
+  .cn95-nav-tabs .nav-item .nav-link .cn95-pixel-icon {
+    width: 12px;
+    height: 12px;
+  }
+
+  .cn95-tabs-settings-btn {
+    min-width: 28px;
+    min-height: 26px;
+    padding: 3px 6px;
   }
 }
