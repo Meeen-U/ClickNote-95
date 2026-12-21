@@ -1,13 +1,54 @@
 /**
  * ClickNote 95 バックエンド API クライアント
  * 同一オリジン（FastAPI 静的配信＋API）を前提に、Cookie 認証・ウォームアップ・
- * 今後の練習記録送信 API を 1 モジュールへ集約する。
+ * 練習記録・設定・練習メニュー・曲リスト API を 1 モジュールへ集約する。
  */
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json',
   Accept: 'application/json',
 };
+
+/**
+ * FastAPI 等のエラーレスポンス（文字列 detail / 422 配列 detail）を安全な文字列メッセージへ変換する。
+ * @param {unknown} data
+ * @param {string} fallback
+ * @returns {string}
+ */
+export function extractErrorMessage(data, fallback) {
+  if (!data || typeof data !== 'object') {
+    return fallback;
+  }
+  const detail = data.detail;
+  if (typeof detail === 'string' && detail.trim().length > 0) {
+    return detail.trim();
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === 'string') {
+          return item.trim();
+        }
+        if (!item || typeof item !== 'object') {
+          return '';
+        }
+        const msg = typeof item.msg === 'string' ? item.msg.trim() : '';
+        const locParts = Array.isArray(item.loc)
+          ? item.loc.filter((part) => part !== 'body').map((part) => String(part))
+          : [];
+        const field = locParts.length > 0 ? `${locParts.join('.')}: ` : '';
+        return msg ? `${field}${msg}` : '';
+      })
+      .filter(Boolean);
+    if (messages.length > 0) {
+      return `入力内容を確認してください（${messages.join(' / ')}）`;
+    }
+  }
+  if (typeof data.message === 'string' && data.message.trim().length > 0) {
+    return data.message.trim();
+  }
+  return fallback;
+}
 
 /**
  * レスポンス JSON を安全にパースする。
@@ -357,6 +398,379 @@ export async function updateUserSettings({
       ok: false,
       status: response.status,
       message: data?.detail || 'ユーザー設定の保存に失敗しました。',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 曲リスト API（Sprint 7: /api/songs）
+// ---------------------------------------------------------------------------
+
+/**
+ * 登録済み曲一覧を取得する（GET /api/songs）。
+ */
+export async function listSongs() {
+  try {
+    const response = await fetch('/api/songs', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok) {
+      return {
+        ok: true,
+        status: response.status,
+        songs: Array.isArray(data?.songs) ? data.songs : [],
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      songs: [],
+      message: extractErrorMessage(data, '曲一覧の取得に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      songs: [],
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 曲を新規登録する（POST /api/songs）。
+ * @param {object} payload
+ */
+export async function createSong(payload) {
+  try {
+    const response = await fetch('/api/songs', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        song: data.song ?? data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      song: null,
+      message: extractErrorMessage(data, '曲の登録に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      song: null,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 既存の曲を更新する（PUT /api/songs/{song_id}）。
+ * @param {string} songId
+ * @param {object} payload
+ */
+export async function updateSong(songId, payload) {
+  try {
+    const response = await fetch(`/api/songs/${encodeURIComponent(songId)}`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        song: data.song ?? data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      song: null,
+      message: extractErrorMessage(data, '曲の更新に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      song: null,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 曲を削除する（DELETE /api/songs/{song_id}）。
+ * @param {string} songId
+ */
+export async function deleteSong(songId) {
+  try {
+    const response = await fetch(`/api/songs/${encodeURIComponent(songId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+
+    if (response.status === 204 || response.ok) {
+      return {
+        ok: true,
+        status: response.status,
+      };
+    }
+
+    const data = await safeParseJson(response);
+    return {
+      ok: false,
+      status: response.status,
+      message: extractErrorMessage(data, '曲の削除に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 練習メニュー API（Sprint 7: /api/menus）
+// ---------------------------------------------------------------------------
+
+/**
+ * 練習メニュー一覧サマリーを取得する（GET /api/menus）。
+ */
+export async function listMenus() {
+  try {
+    const response = await fetch('/api/menus', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok) {
+      return {
+        ok: true,
+        status: response.status,
+        menus: Array.isArray(data?.menus) ? data.menus : [],
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      menus: [],
+      message: extractErrorMessage(data, '練習メニュー一覧の取得に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      menus: [],
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 練習メニュー詳細を取得する（GET /api/menus/{menu_id}）。
+ * @param {string} menuId
+ */
+export async function getMenu(menuId) {
+  try {
+    const response = await fetch(`/api/menus/${encodeURIComponent(menuId)}`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        menu: data.menu ?? data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      menu: null,
+      message: extractErrorMessage(data, '練習メニュー詳細の取得に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      menu: null,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 練習メニューを新規作成する（POST /api/menus）。
+ * @param {object} payload
+ */
+export async function createMenu(payload) {
+  try {
+    const response = await fetch('/api/menus', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        menu: data.menu ?? data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      menu: null,
+      message: extractErrorMessage(data, '練習メニューの作成に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      menu: null,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 練習メニューおよびステップを一括更新する（PUT /api/menus/{menu_id}）。
+ * @param {string} menuId
+ * @param {object} payload
+ */
+export async function updateMenu(menuId, payload) {
+  try {
+    const response = await fetch(`/api/menus/${encodeURIComponent(menuId)}`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        menu: data.menu ?? data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      menu: null,
+      message: extractErrorMessage(data, '練習メニューの更新に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      menu: null,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 練習メニューを複製する（POST /api/menus/{menu_id}/duplicate）。
+ * @param {string} menuId
+ */
+export async function duplicateMenu(menuId) {
+  try {
+    const response = await fetch(`/api/menus/${encodeURIComponent(menuId)}/duplicate`, {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+    const data = await safeParseJson(response);
+
+    if (response.ok && data) {
+      return {
+        ok: true,
+        status: response.status,
+        menu: data.menu ?? data,
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      menu: null,
+      message: extractErrorMessage(data, '練習メニューの複製に失敗しました。'),
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      menu: null,
+      message: 'サーバーへ接続できませんでした。通信状態を確認してください。',
+    };
+  }
+}
+
+/**
+ * 練習メニューを削除する（DELETE /api/menus/{menu_id}）。
+ * @param {string} menuId
+ */
+export async function deleteMenu(menuId) {
+  try {
+    const response = await fetch(`/api/menus/${encodeURIComponent(menuId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+
+    if (response.status === 204 || response.ok) {
+      return {
+        ok: true,
+        status: response.status,
+      };
+    }
+
+    const data = await safeParseJson(response);
+    return {
+      ok: false,
+      status: response.status,
+      message: extractErrorMessage(data, '練習メニューの削除に失敗しました。'),
     };
   } catch {
     return {
