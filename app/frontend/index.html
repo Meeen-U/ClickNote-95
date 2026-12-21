@@ -319,16 +319,379 @@
             </div>
           </div>
 
-          <!-- 2. 練習メニューパネル（優先順位2で詳細レイアウト確定後に実装） -->
+          <!-- 2. 練習メニューパネル（Sprint 7: メニュー一覧 / ステップ編集 M1〜M10 / 曲リスト） -->
           <div id="panel-menu" class="cn95-tab-panel" role="tabpanel" aria-labelledby="tab-menu" hidden>
-            <fieldset class="cn95-groupbox cn95-placeholder-box">
-              <legend class="cn95-icon-inline">
+            <!-- 上部サブタブ切替バー（編集ビュー中は非表示または編集ヘッダーへ切替） -->
+            <div id="menu-subnav" class="cn95-menu-subnav" role="tablist" aria-label="練習メニュー表示切替">
+              <button type="button" id="btn-menu-subtab-list" class="btn btn-primary cn95-subtab-btn is-active cn95-icon-inline" role="tab" aria-selected="true" aria-controls="menu-view-list">
                 <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
-                <span>練習メニュー</span>
-              </legend>
-              <p class="mb-2">練習メニュー一覧・ステップ編集（M1〜M10）・実行画面は優先順位2で実装します。</p>
-              <p class="mb-0 text-muted small">※画面レイアウトおよびサンプルプリセットの採否は着手前に確認して確定します。</p>
-            </fieldset>
+                <span>メニュー一覧</span>
+              </button>
+              <button type="button" id="btn-menu-subtab-songs" class="btn btn-primary cn95-subtab-btn cn95-icon-inline" role="tab" aria-selected="false" aria-controls="menu-view-songs">
+                <img src="./img/ui-note.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                <span>曲リスト</span>
+              </button>
+            </div>
+
+            <!-- ① メニュー一覧ビュー -->
+            <section id="menu-view-list" class="cn95-menu-view" role="tabpanel" aria-labelledby="btn-menu-subtab-list">
+              <fieldset class="cn95-groupbox">
+                <legend class="cn95-icon-inline">
+                  <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                  <span>練習メニュー一覧</span>
+                </legend>
+                <div class="cn95-menu-toolbar">
+                  <button type="button" id="btn-menu-new" class="btn btn-primary cn95-icon-inline cn95-menu-action-btn">
+                    <img src="./img/ui-plus.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>新規メニュー作成</span>
+                  </button>
+                  <button type="button" id="btn-menu-reload" class="btn btn-primary cn95-menu-action-btn">再読み込み</button>
+                </div>
+                <p id="menu-list-feedback" class="cn95-menu-feedback" aria-live="polite" hidden></p>
+                <div id="menu-list-container" class="cn95-menu-list"></div>
+                <div id="menu-list-empty" class="cn95-menu-empty cn95-sunken" hidden>
+                  まだ練習メニューがありません。「新規メニュー作成」から追加できます。
+                </div>
+              </fieldset>
+            </section>
+
+            <!-- ② ステップ編集ビュー（PC: 2カラム / 768px以下: 1カラム縦積み） -->
+            <section id="menu-view-editor" class="cn95-menu-view" aria-label="練習メニュー編集" hidden>
+              <div class="cn95-menu-editor-header cn95-sunken">
+                <div class="cn95-menu-editor-title-row">
+                  <label for="menu-editor-name" class="cn95-menu-editor-label">メニュー名</label>
+                  <input type="text" id="menu-editor-name" class="form-control form-control-sm cn95-menu-input" maxlength="100" placeholder="例: 基礎リズム強化メニュー">
+                </div>
+                <div class="cn95-menu-editor-meta-row">
+                  <div class="cn95-menu-total-box cn95-sunken">
+                    <img src="./img/ui-clock.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>合計時間:</span>
+                    <strong id="menu-editor-total-duration" aria-live="polite">0秒</strong>
+                  </div>
+                  <div class="cn95-menu-editor-actions">
+                    <button type="button" id="btn-menu-save" class="btn btn-primary cn95-icon-inline cn95-menu-action-btn">
+                      <img src="./img/ui-save.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                      <span>保存</span>
+                    </button>
+                    <button type="button" id="btn-menu-cancel" class="btn btn-primary cn95-icon-inline cn95-menu-action-btn">
+                      <img src="./img/ui-back.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                      <span>キャンセル</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <p id="menu-editor-feedback" class="cn95-menu-feedback" role="alert" aria-live="polite" hidden></p>
+
+              <div class="cn95-menu-editor-grid">
+                <!-- 左カラム: ステップ一覧＋操作ボタン -->
+                <div class="cn95-menu-steps-col">
+                  <fieldset class="cn95-groupbox">
+                    <legend class="cn95-icon-inline">
+                      <img src="./img/ui-menu-list.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                      <span>ステップ一覧 (<span id="menu-step-count">0</span>/50)</span>
+                    </legend>
+                    <div class="cn95-step-toolbar">
+                      <button type="button" id="btn-step-add" class="btn btn-primary cn95-step-tool-btn">追加</button>
+                      <button type="button" id="btn-step-duplicate" class="btn btn-primary cn95-step-tool-btn" disabled>複製</button>
+                      <button type="button" id="btn-step-delete" class="btn btn-primary cn95-step-tool-btn" disabled>削除</button>
+                      <button type="button" id="btn-step-up" class="btn btn-primary cn95-step-tool-btn" disabled>上へ</button>
+                      <button type="button" id="btn-step-down" class="btn btn-primary cn95-step-tool-btn" disabled>下へ</button>
+                    </div>
+                    <div id="menu-step-list" class="cn95-step-list cn95-sunken" role="listbox" aria-label="ステップ一覧"></div>
+                  </fieldset>
+                </div>
+
+                <!-- 右カラム: 選択中ステップの M1〜M10 編集フォーム -->
+                <div class="cn95-menu-form-col">
+                  <div id="menu-step-empty" class="cn95-menu-empty cn95-sunken">
+                    左側の「追加」ボタンからステップを追加してください。
+                  </div>
+
+                  <div id="menu-step-form" class="cn95-step-form" hidden>
+                    <!-- M1: 基本情報＋曲紐づけ＋M10 休憩 -->
+                    <fieldset class="cn95-groupbox">
+                      <legend class="cn95-icon-inline">
+                        <img src="./img/ui-edit.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>M1 基本情報・曲紐づけ・M10 休憩</span>
+                      </legend>
+                      <div class="cn95-menu-field">
+                        <label for="step-name" class="cn95-menu-field-label">ステップ名（1〜100文字）</label>
+                        <input type="text" id="step-name" class="form-control form-control-sm cn95-menu-input" maxlength="100">
+                      </div>
+                      <div class="cn95-menu-field">
+                        <label for="step-memo" class="cn95-menu-field-label">メモ（最大500文字）</label>
+                        <textarea id="step-memo" class="form-control form-control-sm cn95-menu-textarea" rows="2" maxlength="500" placeholder="意識するポイントなど"></textarea>
+                      </div>
+                      <div class="cn95-menu-field">
+                        <label for="step-song-select" class="cn95-menu-field-label">曲紐づけ（任意・自動上書きなし）</label>
+                        <div class="cn95-song-link-row">
+                          <select id="step-song-select" class="form-control form-control-sm cn95-menu-select">
+                            <option value="">（未選択）</option>
+                          </select>
+                          <button type="button" id="btn-apply-song-bpm" class="btn btn-primary cn95-menu-small-btn" disabled>曲のBPMを反映</button>
+                        </div>
+                        <p id="step-song-ref" class="cn95-menu-hint" hidden></p>
+                      </div>
+                      <div class="cn95-menu-field cn95-menu-field-inline">
+                        <label class="cn95-check-label" for="step-is-rest">
+                          <input type="checkbox" id="step-is-rest"> M10 休憩ステップ（音声・記録項目を無効化）
+                        </label>
+                      </div>
+                    </fieldset>
+
+                    <!-- M2: 長さ / M8: 繰り返し -->
+                    <fieldset class="cn95-groupbox">
+                      <legend class="cn95-icon-inline">
+                        <img src="./img/ui-clock.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>M2 長さ・M8 繰り返し</span>
+                      </legend>
+                      <div class="cn95-menu-form-grid-2">
+                        <div class="cn95-menu-field">
+                          <label for="step-duration-type" class="cn95-menu-field-label">長さ種別</label>
+                          <select id="step-duration-type" class="form-control form-control-sm cn95-menu-select">
+                            <option value="BARS">小節 (BARS)</option>
+                            <option value="TIME">秒 (TIME)</option>
+                          </select>
+                        </div>
+                        <div class="cn95-menu-field">
+                          <label for="step-duration-value" class="cn95-menu-field-label" id="step-duration-value-label">小節数（1〜512）</label>
+                          <input type="number" id="step-duration-value" class="form-control form-control-sm cn95-menu-input" min="1" max="512" step="1" inputmode="numeric">
+                        </div>
+                      </div>
+                      <div class="cn95-menu-form-grid-2 cn95-menu-row-gap">
+                        <div class="cn95-menu-field">
+                          <label for="step-repeat-count" class="cn95-menu-field-label">M8 繰り返し回数（1〜99）</label>
+                          <input type="number" id="step-repeat-count" class="form-control form-control-sm cn95-menu-input" min="1" max="99" step="1" inputmode="numeric">
+                        </div>
+                        <div class="cn95-menu-field cn95-menu-calc-preview">
+                          <span class="cn95-menu-field-label">このステップの合計</span>
+                          <strong id="step-duration-preview" class="cn95-sunken cn95-step-preview-val">0秒</strong>
+                        </div>
+                      </div>
+                    </fieldset>
+
+                    <!-- M3: テンポ / テンポトレーナー（休憩時は disabled） -->
+                    <fieldset id="fieldset-step-bpm" class="cn95-groupbox">
+                      <legend class="cn95-icon-inline">
+                        <img src="./img/ui-tempo-trainer.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>M3 テンポ・テンポトレーナー</span>
+                      </legend>
+                      <div class="cn95-setting-row">
+                        <span class="cn95-label">BPMモード</span>
+                        <div class="cn95-inline-checks">
+                          <label><input type="radio" name="step-bpm-mode" value="FIXED" checked> 固定 (FIXED)</label>
+                          <label><input type="radio" name="step-bpm-mode" value="TRAINER"> テンポトレーナー (TRAINER)</label>
+                        </div>
+                      </div>
+                      <div id="step-bpm-fixed-row" class="cn95-menu-field">
+                        <label for="step-bpm-fixed" class="cn95-menu-field-label">固定BPM（20〜300）</label>
+                        <input type="number" id="step-bpm-fixed" class="form-control form-control-sm cn95-menu-input cn95-num-narrow" min="20" max="300" step="1" inputmode="numeric">
+                      </div>
+                      <div id="step-bpm-trainer-rows" class="cn95-trainer-subbox" hidden>
+                        <div class="cn95-setting-row">
+                          <span class="cn95-label">昇速間隔単位</span>
+                          <div class="cn95-inline-checks">
+                            <label><input type="radio" name="step-bpm-interval-unit" value="bars" checked> 小節ごと</label>
+                            <label><input type="radio" name="step-bpm-interval-unit" value="seconds"> 秒ごと</label>
+                          </div>
+                        </div>
+                        <div class="cn95-menu-form-grid-4">
+                          <div class="cn95-menu-field">
+                            <label for="step-bpm-start" class="cn95-menu-field-label">開始BPM</label>
+                            <input type="number" id="step-bpm-start" class="form-control form-control-sm cn95-menu-input" min="20" max="299" step="1" inputmode="numeric">
+                          </div>
+                          <div class="cn95-menu-field">
+                            <label for="step-bpm-end" class="cn95-menu-field-label">終了BPM</label>
+                            <input type="number" id="step-bpm-end" class="form-control form-control-sm cn95-menu-input" min="21" max="300" step="1" inputmode="numeric">
+                          </div>
+                          <div class="cn95-menu-field">
+                            <label for="step-bpm-step" class="cn95-menu-field-label">上げ幅</label>
+                            <input type="number" id="step-bpm-step" class="form-control form-control-sm cn95-menu-input" min="1" max="100" step="1" inputmode="numeric">
+                          </div>
+                          <div class="cn95-menu-field">
+                            <label for="step-bpm-interval-value" class="cn95-menu-field-label" id="step-bpm-interval-label">間隔(小節)</label>
+                            <input type="number" id="step-bpm-interval-value" class="form-control form-control-sm cn95-menu-input" min="1" max="64" step="1" inputmode="numeric">
+                          </div>
+                        </div>
+                      </div>
+                    </fieldset>
+
+                    <!-- M4 / M5: 拍子・アクセント・細分・スウィング（休憩時は disabled） -->
+                    <fieldset id="fieldset-step-rhythm" class="cn95-groupbox">
+                      <legend class="cn95-icon-inline">
+                        <img src="./img/ui-note.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>M4 拍子・アクセント / M5 細分・スウィング</span>
+                      </legend>
+                      <div class="cn95-setting-row">
+                        <label for="step-time-sig" class="cn95-label">拍子</label>
+                        <select id="step-time-sig" class="form-control form-control-sm cn95-menu-select cn95-select-compact">
+                          <option value="2/4">2/4</option>
+                          <option value="3/4">3/4</option>
+                          <option value="4/4" selected>4/4</option>
+                          <option value="5/4">5/4</option>
+                          <option value="6/8">6/8</option>
+                          <option value="7/8">7/8</option>
+                        </select>
+                      </div>
+                      <div class="cn95-setting-row">
+                        <span class="cn95-label">アクセント</span>
+                        <div class="cn95-inline-checks" id="step-accent-checkboxes"></div>
+                      </div>
+                      <div class="cn95-setting-row">
+                        <span class="cn95-label">細分</span>
+                        <div class="cn95-inline-checks" id="step-subdivision-radios">
+                          <label><input type="radio" name="step-subdivision" value="quarter" checked> 4分</label>
+                          <label><input type="radio" name="step-subdivision" value="eighth"> 8分</label>
+                          <label><input type="radio" name="step-subdivision" value="sixteenth"> 16分</label>
+                          <label><input type="radio" name="step-subdivision" value="triplet"> 3連符</label>
+                        </div>
+                      </div>
+                      <div class="cn95-setting-row">
+                        <label for="step-swing" class="cn95-label cn95-icon-inline">
+                          <img src="./img/ui-swing.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                          <span>スウィング</span>
+                        </label>
+                        <input id="step-swing" type="range" class="cn95-slider" min="0" max="100" value="0">
+                        <span class="cn95-value-badge" id="step-swing-value">0%</span>
+                      </div>
+                    </fieldset>
+
+                    <!-- M6: 消音小節（休憩時は disabled） -->
+                    <fieldset id="fieldset-step-mute" class="cn95-groupbox">
+                      <legend class="cn95-icon-inline">
+                        <img src="./img/ui-mute-bars.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>M6 消音小節</span>
+                      </legend>
+                      <div class="cn95-setting-row">
+                        <label class="cn95-check-label" for="step-mute-enabled">
+                          <input type="checkbox" id="step-mute-enabled"> 消音小節 ON
+                        </label>
+                      </div>
+                      <div class="cn95-menu-form-grid-2">
+                        <div class="cn95-menu-field">
+                          <label for="step-mute-sound-bars" class="cn95-menu-field-label">鳴らす小節数（1〜64）</label>
+                          <input type="number" id="step-mute-sound-bars" class="form-control form-control-sm cn95-menu-input" min="1" max="64" step="1" inputmode="numeric">
+                        </div>
+                        <div class="cn95-menu-field">
+                          <label for="step-mute-silent-bars" class="cn95-menu-field-label">無音の小節数（1〜64）</label>
+                          <input type="number" id="step-mute-silent-bars" class="form-control form-control-sm cn95-menu-input" min="1" max="64" step="1" inputmode="numeric">
+                        </div>
+                      </div>
+                    </fieldset>
+
+                    <!-- M7: ドラム（休憩時は disabled） -->
+                    <fieldset id="fieldset-step-drum" class="cn95-groupbox">
+                      <legend class="cn95-icon-inline">
+                        <img src="./img/ui-drum.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>M7 ドラム</span>
+                      </legend>
+                      <div class="cn95-setting-row cn95-drum-toggles">
+                        <label class="cn95-check-label" for="step-drum-enabled">
+                          <input type="checkbox" id="step-drum-enabled"> ドラム ON
+                        </label>
+                        <label class="cn95-check-label cn95-drum-overlay-label" for="step-drum-click-overlay">
+                          <input type="checkbox" id="step-drum-click-overlay"> クリックも重ねる
+                        </label>
+                      </div>
+                      <div class="cn95-menu-form-grid-2">
+                        <div class="cn95-menu-field">
+                          <label for="step-drum-pattern" class="cn95-menu-field-label">パターン</label>
+                          <select id="step-drum-pattern" class="form-control form-control-sm cn95-menu-select"></select>
+                        </div>
+                        <div class="cn95-menu-field">
+                          <label for="step-drum-fill-interval" class="cn95-menu-field-label">フィルイン間隔</label>
+                          <select id="step-drum-fill-interval" class="form-control form-control-sm cn95-menu-select">
+                            <option value="0">OFF</option>
+                            <option value="4">4小節ごと</option>
+                            <option value="8">8小節ごと</option>
+                            <option value="16">16小節ごと</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div class="cn95-setting-row cn95-menu-row-gap">
+                        <label for="step-drum-humanize" class="cn95-label">揺らぎ</label>
+                        <input id="step-drum-humanize" type="range" class="cn95-slider" min="0" max="100" value="0">
+                        <span class="cn95-value-badge" id="step-drum-humanize-value">0%</span>
+                      </div>
+                      <div class="cn95-setting-row">
+                        <label for="step-drum-volume" class="cn95-label cn95-icon-inline">
+                          <img src="./img/ui-volume.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                          <span>音量</span>
+                        </label>
+                        <input id="step-drum-volume" type="range" class="cn95-slider" min="0" max="100" value="80">
+                        <span class="cn95-value-badge" id="step-drum-volume-value">80%</span>
+                      </div>
+                      <p id="step-drum-sync-note" class="cn95-menu-hint" hidden></p>
+                    </fieldset>
+
+                    <!-- M9: 記録項目（休憩時は disabled） -->
+                    <fieldset id="fieldset-step-record" class="cn95-groupbox">
+                      <legend class="cn95-icon-inline">
+                        <img src="./img/ui-records.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span>M9 記録設定</span>
+                      </legend>
+                      <div class="cn95-inline-checks">
+                        <label class="cn95-check-label" for="step-record-max-bpm">
+                          <input type="checkbox" id="step-record-max-bpm"> 最大BPMを記録
+                        </label>
+                        <label class="cn95-check-label" for="step-record-success-count">
+                          <input type="checkbox" id="step-record-success-count"> 成功回数を記録
+                        </label>
+                      </div>
+                    </fieldset>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- ③ 曲リストビュー（案B: BPM・キー管理） -->
+            <section id="menu-view-songs" class="cn95-menu-view" role="tabpanel" aria-labelledby="btn-menu-subtab-songs" hidden>
+              <div class="cn95-songs-grid">
+                <fieldset class="cn95-groupbox">
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-edit.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span id="song-form-legend">曲の登録</span>
+                  </legend>
+                  <form id="song-form" class="cn95-song-form" novalidate>
+                    <div class="cn95-menu-field">
+                      <label for="song-title-input" class="cn95-menu-field-label">曲名（1〜200文字）</label>
+                      <input type="text" id="song-title-input" class="form-control form-control-sm cn95-menu-input" maxlength="200" placeholder="例: Autumn Leaves">
+                    </div>
+                    <div class="cn95-menu-form-grid-2">
+                      <div class="cn95-menu-field">
+                        <label for="song-bpm-input" class="cn95-menu-field-label">原曲BPM（20〜300）</label>
+                        <input type="number" id="song-bpm-input" class="form-control form-control-sm cn95-menu-input" min="20" max="300" step="1" value="120" inputmode="numeric">
+                      </div>
+                      <div class="cn95-menu-field">
+                        <label for="song-key-input" class="cn95-menu-field-label">キー（任意・最大64文字）</label>
+                        <input type="text" id="song-key-input" class="form-control form-control-sm cn95-menu-input" maxlength="64" list="cn95-musical-key-list" placeholder="例: Ebm / ドロップD">
+                        <datalist id="cn95-musical-key-list"></datalist>
+                      </div>
+                    </div>
+                    <div class="cn95-song-form-actions">
+                      <button type="submit" id="btn-song-save" class="btn btn-primary cn95-icon-inline cn95-menu-action-btn">
+                        <img src="./img/ui-save.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                        <span id="btn-song-save-label">登録</span>
+                      </button>
+                      <button type="button" id="btn-song-cancel" class="btn btn-primary cn95-menu-action-btn" hidden>編集キャンセル</button>
+                    </div>
+                  </form>
+                  <p id="song-feedback" class="cn95-menu-feedback" role="status" aria-live="polite" hidden></p>
+                </fieldset>
+
+                <fieldset class="cn95-groupbox">
+                  <legend class="cn95-icon-inline">
+                    <img src="./img/ui-note.svg" alt="" class="cn95-pixel-icon" width="14" height="14">
+                    <span>登録済みの曲（<span id="song-count">0</span>件）</span>
+                  </legend>
+                  <div id="song-list-container" class="cn95-song-list"></div>
+                  <div id="song-list-empty" class="cn95-menu-empty cn95-sunken" hidden>
+                    まだ曲が登録されていません。上のフォームから登録できます。
+                  </div>
+                </fieldset>
+              </div>
+            </section>
           </div>
 
           <!-- 3. 記録パネル（Sprint 5 確定仕様: PC 2カラム／狭幅 1カラム縦積み） -->

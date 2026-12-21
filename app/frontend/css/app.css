@@ -1616,3 +1616,537 @@ body.cn95-desktop {
     padding: 3px 6px;
   }
 }
+
+
+/* ---------------------------------------------------------------------------
+ * 練習メニュー・ステップ編集（M1〜M10）・曲リスト（Sprint 7）
+ * --------------------------------------------------------------------------- */
+
+.cn95-menu-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cn95-menu-subnav[hidden],
+.cn95-menu-view[hidden],
+.cn95-step-form[hidden],
+.cn95-trainer-subbox[hidden],
+.cn95-menu-feedback[hidden],
+.cn95-menu-empty[hidden],
+.cn95-menu-hint[hidden] {
+  display: none;
+}
+
+.cn95-subtab-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cn95-subtab-btn.is-active {
+  background-color: #e6e6e6;
+  border-top: 2px solid var(--cn95-border-darker);
+  border-left: 2px solid var(--cn95-border-darker);
+  border-right: 2px solid var(--cn95-border-light);
+  border-bottom: 2px solid var(--cn95-border-light);
+  box-shadow: inset 1px 1px 0 var(--cn95-border-dark);
+}
+
+.cn95-menu-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cn95-menu-action-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cn95-menu-small-btn {
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cn95-menu-run-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.cn95-danger-btn {
+  color: #8b0000;
+}
+
+.cn95-menu-feedback {
+  margin: 0 0 10px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  background-color: #efefef;
+  border: 1px solid var(--cn95-border-dark);
+  color: #000000;
+  overflow-wrap: anywhere;
+}
+
+.cn95-menu-feedback.is-success {
+  background-color: #e3f5e8;
+  border-color: #005a1e;
+  color: #005a1e;
+  font-weight: 700;
+}
+
+.cn95-menu-feedback.is-error {
+  background-color: #fff3f3;
+  border-color: #8b0000;
+  color: #8b0000;
+  font-weight: 700;
+}
+
+.cn95-menu-empty {
+  padding: 14px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #404040;
+  text-align: center;
+}
+
+/* ① メニュー一覧カード */
+.cn95-menu-list,
+.cn95-song-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cn95-menu-item,
+.cn95-song-item {
+  padding: 8px 10px;
+  background-color: #f7f7f7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cn95-menu-item-info,
+.cn95-song-item-info {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.cn95-menu-item-name,
+.cn95-song-item-title {
+  margin: 0 0 3px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #000000;
+  overflow-wrap: anywhere;
+}
+
+.cn95-menu-item-meta,
+.cn95-song-item-meta {
+  font-size: 12px;
+  color: #333333;
+  overflow-wrap: anywhere;
+}
+
+.cn95-menu-item-actions,
+.cn95-song-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* ② ステップ編集ビュー */
+.cn95-menu-editor-header {
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background-color: #efefef;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cn95-menu-editor-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cn95-menu-editor-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cn95-menu-editor-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cn95-menu-total-box {
+  padding: 4px 10px;
+  background-color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.cn95-menu-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cn95-menu-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.cn95-menu-steps-col,
+.cn95-menu-form-col {
+  min-width: 0;
+}
+
+.cn95-step-toolbar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.cn95-step-tool-btn {
+  padding: 4px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cn95-step-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 120px;
+  max-height: 520px;
+  overflow-y: auto;
+  background-color: #ffffff;
+  padding: 2px;
+}
+
+.cn95-step-row {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: #000000;
+  border: 1px solid transparent;
+  padding: 6px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cn95-step-row:hover {
+  background-color: #e6eef8;
+}
+
+.cn95-step-row.is-selected {
+  background-color: #000080;
+  color: #ffffff;
+}
+
+.cn95-step-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cn95-step-row-name {
+  font-size: 12px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cn95-step-row-sub {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.cn95-rest-badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  background-color: #e0d0b0;
+  color: #3a2600;
+  border: 1px solid #806020;
+}
+
+.cn95-step-row.is-selected .cn95-rest-badge {
+  background-color: #ffd966;
+  color: #000000;
+}
+
+/* 右カラム フォーム（w95.css 詳細度上書き込み） */
+.cn95-step-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cn95-groupbox.is-disabled {
+  opacity: 0.6;
+}
+
+.cn95-groupbox.is-disabled legend {
+  color: var(--cn95-border-dark);
+}
+
+.cn95-menu-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+
+.cn95-menu-field:last-child {
+  margin-bottom: 0;
+}
+
+.cn95-menu-field-inline {
+  margin-top: 4px;
+}
+
+.cn95-menu-field-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #000000;
+}
+
+.cn95-menu-row-gap {
+  margin-top: 6px;
+}
+
+.form-control.cn95-menu-input,
+.form-control.cn95-menu-input:focus,
+.form-control.cn95-menu-select,
+.form-control.cn95-menu-select:focus,
+.form-control.cn95-menu-textarea,
+.form-control.cn95-menu-textarea:focus {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #000000;
+  background-color: #ffffff;
+  border-radius: 0;
+  border-top: 2px solid var(--cn95-border-dark);
+  border-left: 2px solid var(--cn95-border-dark);
+  border-right: 2px solid var(--cn95-border-light);
+  border-bottom: 2px solid var(--cn95-border-light);
+  padding: 3px 6px;
+}
+
+.form-control.cn95-menu-input,
+.form-control.cn95-menu-select {
+  height: 29px;
+}
+
+.form-control.cn95-menu-textarea {
+  height: auto;
+  resize: vertical;
+}
+
+.form-control.cn95-menu-input:disabled,
+.form-control.cn95-menu-select:disabled,
+.form-control.cn95-menu-textarea:disabled {
+  background-color: #dcdcdc;
+  color: var(--cn95-border-dark);
+  cursor: not-allowed;
+}
+
+.cn95-menu-editor-title-row .form-control.cn95-menu-input {
+  flex: 1 1 180px;
+}
+
+.form-control.cn95-num-narrow {
+  max-width: 130px;
+}
+
+.form-control.cn95-select-compact {
+  width: auto;
+  min-width: 90px;
+}
+
+.cn95-menu-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cn95-menu-form-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cn95-song-link-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cn95-song-link-row .form-control.cn95-menu-select {
+  flex: 1 1 180px;
+}
+
+.cn95-menu-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #303030;
+  overflow-wrap: anywhere;
+}
+
+.cn95-step-preview-val {
+  display: inline-flex;
+  align-items: center;
+  min-height: 29px;
+  padding: 2px 8px;
+  font-size: 13px;
+  background-color: #ffffff;
+}
+
+.cn95-trainer-subbox {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--cn95-border-dark);
+}
+
+/* ③ 曲リストビュー */
+.cn95-songs-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cn95-song-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* 狭幅（768px以下）: 1カラム縦積み */
+@media (max-width: 768px) {
+  .cn95-menu-editor-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cn95-step-list {
+    max-height: 220px;
+  }
+}
+
+/* スマートフォン狭幅（480px以下〜320px）: 横スクロール不要 */
+@media (max-width: 480px) {
+  /* iOS Safari の自動ズーム防止（入力要素 16px 以上） */
+  .form-control.cn95-menu-input,
+  .form-control.cn95-menu-input:focus,
+  .form-control.cn95-menu-select,
+  .form-control.cn95-menu-select:focus,
+  .form-control.cn95-menu-textarea,
+  .form-control.cn95-menu-textarea:focus {
+    font-size: 16px;
+  }
+
+  .form-control.cn95-menu-input,
+  .form-control.cn95-menu-select {
+    height: auto;
+    min-height: 32px;
+  }
+
+  .cn95-menu-form-grid-2,
+  .cn95-menu-form-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cn95-menu-item,
+  .cn95-song-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cn95-menu-item-actions,
+  .cn95-song-item-actions {
+    width: 100%;
+  }
+
+  .cn95-menu-item-actions .cn95-menu-small-btn,
+  .cn95-song-item-actions .cn95-menu-small-btn {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .cn95-menu-editor-meta-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cn95-menu-editor-actions {
+    width: 100%;
+  }
+
+  .cn95-menu-editor-actions .cn95-menu-action-btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .cn95-song-link-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cn95-song-link-row .form-control.cn95-menu-select {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .cn95-menu-form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .cn95-step-toolbar {
+    gap: 2px;
+  }
+
+  .cn95-step-tool-btn {
+    font-size: 10px;
+    padding: 4px 1px;
+  }
+}
