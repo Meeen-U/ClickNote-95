@@ -11,8 +11,10 @@ from app.config import Settings, get_settings
 from app.database import create_db_engine, create_session_factory, init_db
 from app.routers import auth as auth_router
 from app.routers import health as health_router
+from app.routers import menus as menus_router
 from app.routers import practice as practice_router
 from app.routers import settings as settings_router
+from app.routers import songs as songs_router
 
 
 def create_app(
@@ -49,6 +51,8 @@ def create_app(
     app.include_router(auth_router.router)
     app.include_router(practice_router.router)
     app.include_router(settings_router.router)
+    app.include_router(songs_router.router)
+    app.include_router(menus_router.router)
 
     # 同一オリジン構成: API ルート登録後に app/frontend をルートパスへマウント
     if app_settings.frontend_dir.is_dir():
