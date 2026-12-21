@@ -1,46 +1,53 @@
 %% E-R diagram: PostgreSQL data model for ClickNote 95 (accessed via Python/FastAPI backend)
-%% 練習メニュー (M1-M10), バッジ (1-12), 曲保存 (D8), 設定を表す
+%% 練習メニュー (M1-M10), バッジ (1-12), 曲保存 (案B/D8), 設定を表す（全テーブル user_id でユーザー分離）
 erDiagram
-    PRACTICE_MENU ||--o{ STEP : "has steps"
+    PRACTICE_MENU ||--o{ STEP : "has steps (CASCADE)"
     PRACTICE_MENU ||--o{ PRACTICE_RECORD : "is practiced in"
     STEP ||--o{ PRACTICE_RECORD : "is practiced in"
     BADGE ||--o{ EARNED_BADGE : "is earned as"
+    SONG ||--o{ STEP : "is linked optionally (SET NULL)"
     SONG ||--o{ MAX_BPM_RECORD : "is target of"
 
     PRACTICE_MENU {
-        string menu_id PK "メニューID"
-        string name "メニュー名"
-        int total_duration_sec "合計時間 秒 自動計算"
-        boolean is_sample_preset "サンプルプリセットかどうか"
+        string menu_id PK "メニューID UUID"
+        string user_id "所有ユーザーID INDEX"
+        string name "メニュー名 1-100文字"
+        int total_duration_sec "合計時間 秒 サーバー再計算"
         datetime created_at "作成日時"
         datetime updated_at "更新日時"
     }
 
     STEP {
-        string step_id PK "ステップID"
-        string menu_id FK "所属メニューID"
-        int sort_order "並び順"
-        string name "M1 ステップ名"
-        string memo "M1 メモ"
+        string step_id PK "ステップID UUID"
+        string menu_id FK "所属メニューID CASCADE"
+        string user_id "所有ユーザーID INDEX"
+        string song_id FK "任意紐づけ曲ID SET NULL nullable"
+        int sort_order "並び順 0始まり連番"
+        string name "M1 ステップ名 1-100文字"
+        string memo "M1 メモ 最大500文字"
         string duration_type "M2 長さ種別 TIME or BARS"
-        int duration_value "M2 長さの値 秒または小節数"
+        int duration_value "M2 長さの値 秒1-3600 or 小節1-512"
         string bpm_mode "M3 BPM種別 FIXED or TRAINER"
-        int bpm_fixed "M3 固定BPM"
-        int bpm_start "M3 テンポトレーナー開始BPM"
-        int bpm_end "M3 テンポトレーナー終了BPM"
-        int bpm_step "M3 上げ幅"
-        int bpm_interval_bars "M3 上げる間隔 小節数"
-        string time_signature "M4 拍子 例 4/4 3/4 6/8"
-        string accent_pattern "M4 アクセント位置"
-        string subdivision "M5 細分 QUARTER EIGHTH SIXTEENTH TRIPLET"
-        int swing_percent "M5 スウィング量 パーセント"
+        int bpm_fixed "M3 固定BPM 20-300"
+        int bpm_start "M3 テンポトレーナー開始BPM 20-299"
+        int bpm_end "M3 テンポトレーナー終了BPM 21-300"
+        int bpm_step "M3 上げ幅 1-100"
+        string bpm_interval_unit "M3 上げる間隔単位 bars or seconds"
+        int bpm_interval_value "M3 上げる間隔値 bars 1-64 or seconds 5-600"
+        string time_signature "M4 拍子 2/4 3/4 4/4 5/4 6/8 7/8"
+        string accent_beats "M4 アクセント位置 JSON文字列または配列"
+        string subdivision "M5 細分 quarter eighth sixteenth triplet"
+        int swing_percent "M5 スウィング量 0-100"
         boolean mute_enabled "M6 消音小節 ON/OFF"
-        int mute_sound_bars "M6 鳴らす小節数"
-        int mute_silent_bars "M6 無音の小節数"
+        int mute_sound_bars "M6 鳴らす小節数 1-64"
+        int mute_silent_bars "M6 無音の小節数 1-64"
         boolean drum_enabled "M7 ドラム ON/OFF"
-        string drum_pattern "M7 ドラムパターン ジャンルは後で決定"
-        float drum_volume "M7 ドラム音量"
-        int repeat_count "M8 繰り返し回数"
+        string drum_pattern "M7 ドラムパターン 既存40パターンID"
+        int drum_volume "M7 ドラム音量 0-100"
+        int drum_fill_interval "M7 フィルイン間隔 0 4 8 16"
+        int drum_humanize "M7 揺らぎ 0-100"
+        boolean drum_click_overlay "M7 クリック重ね ON/OFF"
+        int repeat_count "M8 繰り返し回数 1-99"
         boolean record_max_bpm "M9 最大BPMを記録するか"
         boolean record_success_count "M9 成功回数を記録するか"
         boolean is_rest "M10 休憩ステップかどうか"
@@ -48,13 +55,16 @@ erDiagram
 
     PRACTICE_RECORD {
         string record_id PK "記録ID"
+        string user_id "所有ユーザーID INDEX"
+        string client_session_id UK "冪等キー UUID"
         string menu_id FK "メニューID 自由練習では空"
         string step_id FK "ステップID 自由練習では空"
-        date practiced_date "練習日 端末タイムゾーンで判定"
+        date practiced_date "練習日 JST朝4時境界"
         int duration_sec "練習時間 秒 連続記録は1日5分以上で1日"
         string source_type "記録種別 MENU_RUN or FREE"
         boolean completed "最後まで実行したか"
         boolean has_skip "スキップしたか 完走系バッジ判定用"
+        datetime created_at "作成日時"
     }
 
     MAX_BPM_RECORD {
@@ -62,7 +72,7 @@ erDiagram
         string item_name "練習項目名"
         string subdivision "細分 EIGHTH SIXTEENTH TRIPLET"
         int max_bpm "最大BPM 本人が崩れなかったと確定した値のみ"
-        string song_id FK "曲の動画ID 原曲BPM到達判定用 空可"
+        string song_id FK "曲ID SONG.song_id 原曲BPM到達判定用 空可"
         date updated_date "更新日"
     }
 
@@ -84,17 +94,22 @@ erDiagram
     }
 
     SONG {
-        string video_id PK "YouTube動画ID D8"
-        string title "曲タイトル"
-        int confirmed_bpm "確定BPM"
-        int beat_offset_ms "頭拍オフセット ミリ秒"
+        string song_id PK "曲ID UUID 案B独立主キー"
+        string user_id "所有ユーザーID INDEX"
+        string title "曲名"
+        int confirmed_bpm "確定BPM 20-300"
+        string musical_key "キー 自由入力最大64文字 nullable"
+        string youtube_video_id "YouTube動画ID INDEX Sprint11用 nullable"
+        int beat_offset_ms "頭拍オフセット ミリ秒 Sprint11用 default 0"
+        datetime created_at "作成日時"
         datetime updated_at "更新日時"
     }
 
     SETTINGS {
-        string settings_id PK "設定ID 単一レコード"
-        string click_sound "クリック音の種類"
-        float click_volume "クリック音量"
-        float drum_volume "ドラム音量"
-        int count_in_bars "カウントインの小節数"
+        string user_id PK "所有ユーザーID テーブル名 user_settings"
+        string click_sound "クリック音の種類 electronic woodblock hihat"
+        int click_volume "クリック音量 0-100"
+        int drum_volume "ドラム音量 0-100"
+        int count_in_bars "カウントインの小節数 0 1 2 4"
+        datetime updated_at "更新日時"
     }
