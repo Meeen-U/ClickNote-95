@@ -2,7 +2,7 @@
 
 from collections.abc import Generator
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -20,18 +20,28 @@ def normalize_database_url(url: str) -> str:
     return url
 
 
+def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
+    """SQLite 接続時に外部キー制約（CASCADE / SET NULL）を有効化する。"""
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
 def create_db_engine(database_url: str) -> Engine:
     """データベース接続エンジンを生成する。"""
     normalized = normalize_database_url(database_url)
     if normalized.startswith("sqlite"):
         connect_args = {"check_same_thread": False}
         if ":memory:" in normalized:
-            return create_engine(
+            engine = create_engine(
                 normalized,
                 connect_args=connect_args,
                 poolclass=StaticPool,
             )
-        return create_engine(normalized, connect_args=connect_args)
+        else:
+            engine = create_engine(normalized, connect_args=connect_args)
+        event.listen(engine, "connect", _enable_sqlite_foreign_keys)
+        return engine
 
     return create_engine(
         normalized,
