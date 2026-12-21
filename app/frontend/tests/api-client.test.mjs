@@ -2,13 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  createMenu,
   createPracticeRecord,
+  createSong,
+  deleteMenu,
+  deleteSong,
+  duplicateMenu,
+  extractErrorMessage,
   getAuthStatus,
+  getMenu,
   getMonthlyPracticeDaily,
   getPracticeSummary,
   getUserSettings,
+  listMenus,
+  listSongs,
   login,
   logout,
+  updateMenu,
+  updateSong,
   updateUserSettings,
   warmupBackend,
 } from '../js/api/client.js';
@@ -408,6 +419,200 @@ test('updateUserSettings: PUT /api/settings へ snake_case ボディを送信し
     });
     assert.equal(offline.ok, false);
     assert.equal(offline.status, 0);
+  } finally {
+    restore();
+  }
+});
+
+
+test('extractErrorMessage: 文字列 detail と FastAPI 422 配列 detail を安全に変換する', () => {
+  assert.equal(extractErrorMessage({ detail: '見つかりません' }, 'fallback'), '見つかりません');
+  assert.equal(
+    extractErrorMessage(
+      { detail: [{ loc: ['body', 'steps', 0, 'bpm_fixed'], msg: 'Input should be <= 300' }] },
+      'fallback'
+    ),
+    '入力内容を確認してください（steps.0.bpm_fixed: Input should be <= 300）'
+  );
+  assert.equal(extractErrorMessage(null, 'fallback'), 'fallback');
+});
+
+test('songs API: listSongs / createSong / updateSong / deleteSong の正常系・204・422・通信断', async () => {
+  const sampleSong = {
+    song_id: 'song-1',
+    title: 'Autumn Leaves',
+    confirmed_bpm: 140,
+    musical_key: 'Ebm',
+  };
+
+  let restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/songs');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.credentials, 'same-origin');
+    return jsonResponse(200, { songs: [sampleSong] });
+  });
+  try {
+    const res = await listSongs();
+    assert.deepEqual(res, { ok: true, status: 200, songs: [sampleSong] });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/songs');
+    assert.equal(init.method, 'POST');
+    assert.deepEqual(JSON.parse(init.body), {
+      title: 'Autumn Leaves',
+      confirmed_bpm: 140,
+      musical_key: 'Ebm',
+    });
+    return jsonResponse(201, sampleSong);
+  });
+  try {
+    const res = await createSong({
+      title: 'Autumn Leaves',
+      confirmed_bpm: 140,
+      musical_key: 'Ebm',
+    });
+    assert.deepEqual(res, { ok: true, status: 201, song: sampleSong });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/songs/song-1');
+    assert.equal(init.method, 'PUT');
+    return jsonResponse(422, {
+      detail: [{ loc: ['body', 'confirmed_bpm'], msg: 'must be between 20 and 300' }],
+    });
+  });
+  try {
+    const res = await updateSong('song-1', { title: 'Autumn Leaves', confirmed_bpm: 999 });
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 422);
+    assert.ok(res.message.includes('confirmed_bpm'));
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/songs/song-1');
+    assert.equal(init.method, 'DELETE');
+    return new Response(null, { status: 204 });
+  });
+  try {
+    const res = await deleteSong('song-1');
+    assert.deepEqual(res, { ok: true, status: 204 });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () => {
+    throw new TypeError('offline');
+  });
+  try {
+    const res = await listSongs();
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 0);
+    assert.deepEqual(res.songs, []);
+  } finally {
+    restore();
+  }
+});
+
+test('menus API: listMenus / getMenu / createMenu / updateMenu / duplicateMenu / deleteMenu', async () => {
+  const summary = {
+    menu_id: 'menu-1',
+    name: '基礎練習',
+    step_count: 2,
+    total_duration_sec: 120,
+  };
+  const detail = {
+    ...summary,
+    steps: [{ step_id: 's1', name: 'ウォーミングアップ' }],
+  };
+
+  let restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/menus');
+    assert.equal(init.method, 'GET');
+    return jsonResponse(200, { menus: [summary] });
+  });
+  try {
+    const res = await listMenus();
+    assert.deepEqual(res, { ok: true, status: 200, menus: [summary] });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/menus/menu-1');
+    assert.equal(init.method, 'GET');
+    return jsonResponse(200, detail);
+  });
+  try {
+    const res = await getMenu('menu-1');
+    assert.deepEqual(res, { ok: true, status: 200, menu: detail });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/menus');
+    assert.equal(init.method, 'POST');
+    return jsonResponse(201, detail);
+  });
+  try {
+    const res = await createMenu({ name: '基礎練習', steps: [] });
+    assert.deepEqual(res, { ok: true, status: 201, menu: detail });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/menus/menu-1');
+    assert.equal(init.method, 'PUT');
+    return jsonResponse(200, detail);
+  });
+  try {
+    const res = await updateMenu('menu-1', { name: '基礎練習改', steps: [] });
+    assert.deepEqual(res, { ok: true, status: 200, menu: detail });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/menus/menu-1/duplicate');
+    assert.equal(init.method, 'POST');
+    return jsonResponse(201, { ...detail, menu_id: 'menu-2', name: '基礎練習 (コピー)' });
+  });
+  try {
+    const res = await duplicateMenu('menu-1');
+    assert.equal(res.ok, true);
+    assert.equal(res.status, 201);
+    assert.equal(res.menu.menu_id, 'menu-2');
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async (url, init) => {
+    assert.equal(url, '/api/menus/menu-1');
+    assert.equal(init.method, 'DELETE');
+    return new Response(null, { status: 204 });
+  });
+  try {
+    const res = await deleteMenu('menu-1');
+    assert.deepEqual(res, { ok: true, status: 204 });
+  } finally {
+    restore();
+  }
+
+  restore = mockFetch(async () => {
+    throw new TypeError('offline');
+  });
+  try {
+    const res = await deleteMenu('menu-1');
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 0);
   } finally {
     restore();
   }
