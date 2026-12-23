@@ -5,6 +5,7 @@
 
 import { initShell } from './ui/shell.js';
 import { initMainScreen } from './ui/main-screen.js';
+import { initMenuScreen } from './ui/menu-screen.js';
 import { initRecordsScreen } from './ui/records-screen.js';
 import { initSettingsDialog } from './ui/settings-dialog.js';
 import { initAuthDialog } from './ui/auth-dialog.js';
@@ -13,12 +14,16 @@ import { initPracticeTracker } from './practice/practice-tracker.js';
 document.addEventListener('DOMContentLoaded', () => {
   const practiceTracker = initPracticeTracker();
   const recordsScreen = initRecordsScreen({ practiceTracker });
+  const menuScreen = initMenuScreen();
   let settingsDialog = null;
+  let authDialog = null;
 
   const shell = initShell({
     onScreenChange: (screenKey) => {
       if (screenKey === 'records') {
         recordsScreen.refresh();
+      } else if (screenKey === 'menu' && authDialog?.isAuthenticated()) {
+        menuScreen.refresh();
       }
     },
   });
@@ -45,11 +50,12 @@ document.addEventListener('DOMContentLoaded', () => {
     },
   });
 
-  initAuthDialog({
+  authDialog = initAuthDialog({
     onAuthenticated: async () => {
       await Promise.all([
         practiceTracker.syncOnAuthenticated().then(() => recordsScreen.refresh()),
         settingsDialog.loadFromServer(),
+        menuScreen.loadData(),
       ]);
     },
   });
